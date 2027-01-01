@@ -260,9 +260,11 @@ export type CommunicationRelayWakeupResult = {
 let communicationRelayWakeupsInFlight = false;
 let communicationRelayWakeupsPromise: Promise<CommunicationRelayWakeupResult> | null = null;
 
-export function runCommunicationRelayWakeups(): Promise<CommunicationRelayWakeupResult> {
+export function runCommunicationRelayWakeups(
+  options: { skipProviderDispatch?: boolean } = {},
+): Promise<CommunicationRelayWakeupResult> {
   if (communicationRelayWakeupsPromise) return communicationRelayWakeupsPromise;
-  const currentRun = performCommunicationRelayWakeups();
+  const currentRun = performCommunicationRelayWakeups(options);
   communicationRelayWakeupsPromise = currentRun;
   void currentRun.then(
     () => { if (communicationRelayWakeupsPromise === currentRun) communicationRelayWakeupsPromise = null; },
@@ -439,7 +441,9 @@ async function recoverSupersededCommunicationDispatchJobs(tenantId: string): Pro
   if (centralCandidates.rowCount >= 100) await enqueueCommunicationRelayWakeup(tenantId);
 }
 
-async function performCommunicationRelayWakeups(): Promise<CommunicationRelayWakeupResult> {
+async function performCommunicationRelayWakeups(
+  options: { skipProviderDispatch?: boolean } = {},
+): Promise<CommunicationRelayWakeupResult> {
   if (communicationRelayWakeupsInFlight) {
     return { claimed: 0, tenantsRelayed: 0, messagesRelayed: 0, failures: 0, skipped: true };
   }
@@ -482,7 +486,7 @@ async function performCommunicationRelayWakeups(): Promise<CommunicationRelayWak
         if (relayed > 0) {
           // Await the shared Worker promise so an HTTP-triggered Relay request
           // does not finish while its follow-up work is still running.
-          await runCommunicationWorker();
+          await runCommunicationWorker({ skipProviderDispatch: options.skipProviderDispatch });
         }
 
         if (relayed >= 100) {
@@ -1856,11 +1860,13 @@ export async function runCommunicationRelay(): Promise<CommunicationRelayResult>
     const lastTenantId = cursor.rows[0]?.last_tenant_id ?? null;
     const sweepSince = cursor.rows[0]?.last_full_sweep_at ? new Date(cursor.rows[0].last_full_sweep_at) : null;
     let tenants = await queryRegistryWithRetry(
-      `SELECT td.tenant_id
-         FROM app.tenant_databases td
-         JOIN public.businesses b ON b.id = td.tenant_id
-        WHERE ($1::uuid IS NULL OR td.tenant_id > $1::uuid)
-        ORDER BY td.tenant_id
+      `SELECT b.id AS tenant_id
+         FROM public.businesses b
+        WHERE b.status = 'active'
+          AND (EXISTS (SELECT 1 FROM app.tenant_storage_assignments a WHERE a.tenant_id = b.id)
+            OR EXISTS (SELECT 1 FROM app.tenant_databases td WHERE td.tenant_id = b.id))
+          AND ($1::uuid IS NULL OR b.id > $1::uuid)
+        ORDER BY b.id
         LIMIT $2`,
       [lastTenantId, TENANTS_PER_TICK],
     );
@@ -1868,10 +1874,12 @@ export async function runCommunicationRelay(): Promise<CommunicationRelayResult>
     // Wrap to the beginning when the cursor reaches the end of the tenant list.
     if (!tenants.rows.length && lastTenantId) {
       tenants = await queryRegistryWithRetry(
-        `SELECT td.tenant_id
-           FROM app.tenant_databases td
-           JOIN public.businesses b ON b.id = td.tenant_id
-          ORDER BY td.tenant_id
+        `SELECT b.id AS tenant_id
+           FROM public.businesses b
+          WHERE b.status = 'active'
+            AND (EXISTS (SELECT 1 FROM app.tenant_storage_assignments a WHERE a.tenant_id = b.id)
+              OR EXISTS (SELECT 1 FROM app.tenant_databases td WHERE td.tenant_id = b.id))
+          ORDER BY b.id
           LIMIT $1`,
         [TENANTS_PER_TICK],
       );
@@ -1953,9 +1961,11 @@ export async function runCommunicationRelay(): Promise<CommunicationRelayResult>
       : lastTenantId;
     const remaining = await queryRegistryWithRetry(
       `SELECT EXISTS (
-         SELECT 1 FROM app.tenant_databases td
-         JOIN public.businesses b ON b.id = td.tenant_id
-        WHERE ($1::uuid IS NULL OR td.tenant_id > $1::uuid)
+         SELECT 1 FROM public.businesses b
+          WHERE b.status = 'active'
+            AND (EXISTS (SELECT 1 FROM app.tenant_storage_assignments a WHERE a.tenant_id = b.id)
+              OR EXISTS (SELECT 1 FROM app.tenant_databases td WHERE td.tenant_id = b.id))
+            AND ($1::uuid IS NULL OR b.id > $1::uuid)
        ) AS has_more`,
       [lastProcessedTenantId],
     );
@@ -2422,20 +2432,8 @@ async function prepareCommunicationDispatch(
     }
 
     const eligibility = await queryRegistryWithRetry(
-      `SELECT COALESCE(e.enabled, false) AS entitled,
-              app.is_tenant_subscription_accessible(b.id) AS subscription_accessible,
-              (COALESCE((SELECT CASE WHEN l.enabled THEN l.monthly_limit ELSE 0 END
-                           FROM public.platform_communication_plan_limits l
-                          WHERE l.plan_code = COALESCE(s.plan_code, 'standard') AND l.channel = $2), 0)
-               + COALESCE((SELECT sum(a.quantity_delta)
-                             FROM public.platform_business_communication_allowances a
-                            WHERE a.tenant_id = b.id AND a.channel = $2
-                              AND a.period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date), 0)
-              ) AS effective_limit
-         FROM public.businesses b
-         LEFT JOIN public.platform_subscriptions s ON s.tenant_id = b.id
-         LEFT JOIN public.platform_channel_entitlements e ON e.tenant_id = b.id AND e.channel = $2
-        WHERE b.id = $1`,
+      'SELECT entitled, subscription_accessible, effective_limit ' +
+        'FROM app.get_tenant_channel_communication_access($1, $2)',
       [job.tenant_id, job.channel],
     );
     if (eligibility.rows[0]?.entitled !== true || eligibility.rows[0]?.subscription_accessible !== true) {

@@ -20,6 +20,16 @@ function identifier(value: string) {
 }
 
 async function main() {
+  // This is the legacy one-time migration from Registry-resident tenant rows
+  // into primary Dedicated databases. It does not implement the current
+  // Shared/Dedicated placement policy and must never run as a routine worker.
+  // Require an explicit operator opt-in to prevent accidental Dedicated
+  // provisioning for an unassigned business under the current Shared default.
+  if (process.env.ALLOW_LEGACY_TENANT_DATABASE_MIGRATION !== 'true') {
+    throw new Error(
+      'Legacy tenant migration is disabled by default. Set ALLOW_LEGACY_TENANT_DATABASE_MIGRATION=true only for an explicitly approved legacy migration.',
+    );
+  }
   const registry = new pg.Client({ connectionString: registryUrl, ssl });
   const admin = new pg.Client({ connectionString: adminUrl, ssl });
   await registry.connect();
@@ -35,12 +45,33 @@ async function main() {
     );
 
     for (const b of businesses.rows) {
-      const mapped = await registry.query(
-        'SELECT database_name FROM app.tenant_databases WHERE tenant_id = $1',
-        [b.id],
-      );
+      let mapped;
+      try {
+        mapped = await registry.query(
+          `SELECT td.database_name AS legacy_database_name,
+                  a.storage_mode, t.server_id, t.database_name AS target_database_name
+             FROM public.businesses business
+             LEFT JOIN app.tenant_databases td ON td.tenant_id = business.id
+             LEFT JOIN app.tenant_storage_assignments a ON a.tenant_id = business.id
+             LEFT JOIN app.storage_targets t ON t.target_id = a.target_id
+            WHERE business.id = $1
+              AND (td.tenant_id IS NOT NULL OR a.tenant_id IS NOT NULL)`,
+          [b.id],
+        );
+      } catch (error) {
+        const code = (error as { code?: string }).code;
+        if (code !== '42P01' && code !== '3F000') throw error;
+        mapped = await registry.query(
+          'SELECT database_name AS legacy_database_name, NULL::text AS storage_mode, NULL::text AS server_id, NULL::text AS target_database_name FROM app.tenant_databases WHERE tenant_id = $1',
+          [b.id],
+        );
+      }
       if (mapped.rows[0]) {
-        console.log(`SKIP ${b.slug}: already mapped to ${mapped.rows[0].database_name}`);
+        const row = mapped.rows[0];
+        const placement = row.storage_mode
+          ? `${row.storage_mode} on ${row.server_id}/${row.target_database_name}`
+          : `legacy Dedicated ${row.legacy_database_name}`;
+        console.log(`SKIP ${b.slug}: already assigned to ${placement}; legacy migration will not create another database.`);
         continue;
       }
 

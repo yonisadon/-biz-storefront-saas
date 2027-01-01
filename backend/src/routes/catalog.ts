@@ -203,6 +203,8 @@ export const catalogRoutes: FastifyPluginAsync = async (app) => {
   app.patch('/products/:id', async (req) => {
     const id = idParam(req);
     const patch = ProductPatch.parse(req.body);
+    // TODO (separate PR): add a clear HTTP 409 response when a service is still referenced by waitlist entries.
+    // Keep the database foreign-key guard authoritative; this follow-up must not bypass or delete waitlist data.
     return withTenant(req.tenantId, async (db) => {
       const sets: string[] = [];
       const vals: unknown[] = [];
@@ -218,7 +220,7 @@ export const catalogRoutes: FastifyPluginAsync = async (app) => {
         }
       }
       vals.push(id);
-      const r = await db.query(`UPDATE products SET ${sets.join(', ')} WHERE id = $${vals.length} RETURNING id`, vals);
+      const r = await db.query(`UPDATE products SET ${sets.join(', ')} WHERE id = ${vals.length} RETURNING id`, vals);
       if (!r.rows[0]) throw new HttpError(404, 'not_found');
       return shapeProduct((await db.query(`${PRODUCT_SELECT} WHERE p.id = $1`, [id])).rows[0]);
     });
@@ -226,6 +228,8 @@ export const catalogRoutes: FastifyPluginAsync = async (app) => {
 
   app.delete('/products/:id', async (req, reply) => {
     const id = idParam(req);
+    // TODO (separate PR): return a clear HTTP 409 when waitlist entries still reference this service.
+    // Do not weaken the FK constraint or remove waitlist entries as part of catalog deletion.
     const assets = await withTenant(req.tenantId, async (db) => {
       const product = await db.query('SELECT image_asset_id FROM products WHERE id = $1 FOR UPDATE', [id]);
       if (!product.rows[0]) throw new HttpError(404, 'not_found');

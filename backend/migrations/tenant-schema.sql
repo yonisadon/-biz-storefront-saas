@@ -21,6 +21,9 @@
 
 BEGIN;
 
+-- Tenant-aware exclusion constraints combine UUID equality with GiST ranges.
+CREATE EXTENSION IF NOT EXISTS btree_gist;
+
 -- ---------------------------------------------------------------------
 -- 1. Roles
 -- ---------------------------------------------------------------------
@@ -234,8 +237,8 @@ CREATE TABLE IF NOT EXISTS public.lead_items (
 );
 
 -- 3.7 Reserved appointments and seller-defined time blocks.
--- A tenant database contains one business, so the exclusion constraint can
--- enforce time overlap directly without cross-tenant keys.
+-- The exclusion constraint includes tenant_id so it remains correct when
+-- multiple businesses share one physical database.
 CREATE TABLE IF NOT EXISTS public.appointments (
   id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id      uuid NOT NULL REFERENCES public.businesses(id) ON DELETE CASCADE,
@@ -261,7 +264,7 @@ CREATE TABLE IF NOT EXISTS public.appointments (
   FOREIGN KEY (tenant_id, service_id)
     REFERENCES public.products (tenant_id, id) ON DELETE SET NULL (service_id),
   CONSTRAINT appointments_no_reserved_overlap
-    EXCLUDE USING gist (tstzrange(start_at, end_at, '[)') WITH &&)
+    EXCLUDE USING gist (tenant_id WITH =, tstzrange(start_at, end_at, '[)') WITH &&)
     WHERE (status = 'reserved')
 );
 

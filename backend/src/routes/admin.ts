@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { resolveTxt } from 'node:dns/promises';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
@@ -8,15 +8,47 @@ import sharp from 'sharp';
 import { z } from 'zod';
 import { env } from '../config';
 import { HttpError } from '../errors';
+import {
+  startBusinessSyncOperation,
+  claimBusinessSyncOperation,
+  completeBusinessSyncOperation,
+  failBusinessSyncOperation,
+  cancelBusinessSyncOperation,
+} from '../businessSync';
 import { normalizeILPhone } from '../util';
 import { applyTenantMigrations } from '../tenantMigrations';
+import { adminConnectionStringForTarget, adminServerConnectionString } from '../storageAdminResolver';
+import { configureTenantRuntimeRole, runtimeConnectionStringForTarget, runtimeCredentialsForTarget } from '../storageTargetResolver';
+import { assertTenantRlsSecurity } from '../tenantRlsPostflight';
+import { assertProvisioningTargetReady, planProvisioningStorage } from '../provisioningStoragePlan';
+import { isSafePrimaryDedicatedDeletionTarget, isStorageAssignmentReady } from '../storageTargetResolver';
 import { normalizeDomain } from '../domain';
 import { storage, variantKeys } from '../storage';
+import { isTenantStorageKey } from '../tenantStorageKeys';
 import { sendBrevoEmail } from '../email';
 import { resolvePlatformMessageTranslation } from '../platformMessageLocalization';
 import { decryptGoogleToken, isGoogleCalendarConfigured } from '../googleCalendarService';
 import { createManagementToken, decryptManagementToken, encryptManagementToken, extractManagementTokenFromUrl, managementTokenMatches } from '../managementTokenCrypto';
 import { monthlyAllowanceDelta, monthlyAllowanceTarget, monthlyAllowanceValidationError } from '../communicationQuota';
+
+const StorageServerInput = z.object({
+  server_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  display_name: z.string().trim().min(1).max(120),
+  provider: z.string().trim().max(80).nullable().optional(),
+}).strict();
+
+const StorageDefaultPolicyInput = z.object({
+  default_mode: z.enum(['shared', 'dedicated']),
+  default_server_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+  default_shared_target_id: z.string().uuid().nullable().optional(),
+}).strict().superRefine((value, ctx) => {
+  if (value.default_mode === 'shared' && !value.default_shared_target_id) {
+    ctx.addIssue({ code: 'custom', path: ['default_shared_target_id'], message: 'shared_default_target_required' });
+  }
+  if (value.default_mode === 'dedicated' && value.default_shared_target_id) {
+    ctx.addIssue({ code: 'custom', path: ['default_shared_target_id'], message: 'dedicated_default_must_not_include_shared_target' });
+  }
+});
 
 const CreateBusiness = z.object({
   name: z.string().trim().min(2).max(120),
@@ -24,6 +56,8 @@ const CreateBusiness = z.object({
   phone: z.string().trim().max(40).optional(),
   whatsapp_number: z.string().trim().max(40).optional(),
   email: z.string().trim().email().max(254).optional().or(z.literal('')),
+  storage_mode: z.enum(['shared', 'dedicated']).optional(),
+  storage_server_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/).optional(),
   branding: z.object({ colors: z.object({
     primary: z.string().regex(/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i), secondary: z.string().regex(/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i),
     accent: z.string().regex(/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i), background: z.string().regex(/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i),
@@ -35,8 +69,10 @@ const CreateBusiness = z.object({
     product_layout: z.enum(['cards', 'gallery', 'list', 'grid', 'carousel', 'luxury_catalog']).optional(),
     service_layout: z.enum(['cards', 'gallery', 'list', 'grid', 'carousel', 'luxury_catalog']).optional(),
   }).strict().optional(),
-}).strict();
-
+}).strict().refine((value) => Boolean(value.storage_mode) === Boolean(value.storage_server_id), {
+  message: 'storage_mode_and_server_must_be_selected_together',
+  path: ['storage_server_id'],
+});
 
 
 const BusinessStatusInput = z.object({
@@ -281,15 +317,265 @@ function requireDomain(input: string): string {
 }
 
 async function getTenantDatabase(registry: pg.Client, tenantId: string): Promise<string> {
+  let assignment: any;
+  try {
+    const result = await registry.query(
+      `SELECT a.storage_mode, a.assigned_by, t.database_name, t.server_id,
+              t.lifecycle_state, t.schema_version, t.readiness_verified_at,
+              s.enabled AS server_enabled
+         FROM app.tenant_storage_assignments a
+         JOIN app.storage_targets t ON t.target_id = a.target_id
+         JOIN app.storage_servers s ON s.server_id = t.server_id
+        WHERE a.tenant_id = $1`,
+      [tenantId],
+    );
+    assignment = result.rows[0];
+  } catch (error) {
+    const code = (error as { code?: string }).code;
+    if (code !== '42P01' && code !== '3F000') throw error;
+  }
+
+  if (assignment && assignment.assigned_by !== 'legacy-backfill') {
+    // Legacy-only fallback: this helper is intentionally restricted to the
+    // primary Dedicated mapping. New Shared/remote placements must use the
+    // target-aware placement/deletion path and must never fall back here.
+    if (!isSafePrimaryDedicatedDeletionTarget(assignment)) {
+      throw new HttpError(409, 'business_storage_deletion_not_supported',
+        'מיפוי האחסון אינו נתמך במסלול הישן; יש להשתמש בתהליך אחסון ייעודי.');
+    }
+    const expected = `biz_${tenantId.replace(/-/g, '').slice(0, 24)}`;
+    if (assignment.database_name !== expected) throw new HttpError(503, 'tenant_database_unavailable');
+    return assignment.database_name as string;
+  }
+
+  if (assignment?.assigned_by === 'legacy-backfill' &&
+      (assignment.storage_mode !== 'dedicated' || assignment.server_id !== 'primary')) {
+    throw new HttpError(503, 'tenant_database_unavailable');
+  }
+
   const row = await registry.query(
     'SELECT database_name FROM app.tenant_databases WHERE tenant_id = $1',
     [tenantId],
   );
   const databaseName = row.rows[0]?.database_name as string | undefined;
-  if (!databaseName || !/^biz_[a-f0-9]{24}$/.test(databaseName)) {
+  const expected = `biz_${tenantId.replace(/-/g, '').slice(0, 24)}`;
+  if (!databaseName || databaseName !== expected || !/^biz_[a-f0-9]{24}$/.test(databaseName)) {
     throw new HttpError(404, 'business_not_found');
   }
   return databaseName;
+}
+
+async function getTenantAdminConnectionString(registry: pg.Client, tenantId: string): Promise<string> {
+  let assignment: any;
+  try {
+    const result = await registry.query(
+      `SELECT a.storage_mode, a.assigned_by, t.database_name, t.server_id,
+              t.lifecycle_state, t.schema_version, t.readiness_verified_at,
+              s.enabled AS server_enabled
+         FROM app.tenant_storage_assignments a
+         JOIN app.storage_targets t ON t.target_id = a.target_id
+         JOIN app.storage_servers s ON s.server_id = t.server_id
+        WHERE a.tenant_id = $1`,
+      [tenantId],
+    );
+    assignment = result.rows[0];
+  } catch (error) {
+    const code = (error as { code?: string }).code;
+    if (code !== '42P01' && code !== '3F000') throw error;
+  }
+
+  if (assignment && assignment.assigned_by !== 'legacy-backfill') {
+    if (!assignment.assigned_by) throw new HttpError(503, 'tenant_storage_assignment_actor_missing');
+    if (!isStorageAssignmentReady(assignment)) throw new HttpError(503, 'tenant_storage_target_not_ready');
+    const expected = assignment.storage_mode === 'dedicated'
+      ? `biz_${tenantId.replace(/-/g, '').slice(0, 24)}`
+      : null;
+    if ((expected && assignment.database_name !== expected) ||
+        (assignment.storage_mode === 'shared' && !/^btime_shared(?:_[a-z0-9]+)*$/.test(assignment.database_name))) {
+      throw new HttpError(503, 'tenant_storage_mapping_invalid');
+    }
+    return adminConnectionStringForTarget(assignment.server_id, assignment.database_name, process.env);
+  }
+
+  const databaseName = await getTenantDatabase(registry, tenantId);
+  return adminConnectionStringForTarget('primary', databaseName, process.env);
+}
+
+type TenantStoragePlacement = {
+  targetId: string | null;
+  mode: 'shared' | 'dedicated';
+  serverId: string;
+  databaseName: string;
+  schemaVersion: string | null;
+  assignedBy: string | null;
+};
+
+async function getTenantStoragePlacement(
+  registry: pg.Client,
+  tenantId: string,
+  deletionRetrySnapshot?: Record<string, unknown>,
+): Promise<TenantStoragePlacement> {
+  let assignment: any;
+  try {
+    const result = await registry.query(
+      `SELECT a.target_id, a.storage_mode, a.assigned_by,
+              t.database_name, t.server_id, t.lifecycle_state, t.schema_version,
+              t.readiness_verified_at, s.enabled AS server_enabled
+         FROM app.tenant_storage_assignments a
+         JOIN app.storage_targets t ON t.target_id = a.target_id
+         JOIN app.storage_servers s ON s.server_id = t.server_id
+        WHERE a.tenant_id = $1`,
+      [tenantId],
+    );
+    assignment = result.rows[0];
+  } catch (error) {
+    const code = (error as { code?: string }).code;
+    if (code !== '42P01' && code !== '3F000') throw error;
+  }
+
+  if (assignment) {
+    if (assignment.assigned_by === 'legacy-backfill') {
+      if (assignment.storage_mode !== 'dedicated' || assignment.server_id !== 'primary') {
+        throw new HttpError(409, 'tenant_storage_mapping_invalid');
+      }
+      const legacy = await registry.query(
+        'SELECT database_name FROM app.tenant_databases WHERE tenant_id = $1',
+        [tenantId],
+      );
+      const expected = `biz_${tenantId.replace(/-/g, '').slice(0, 24)}`;
+      if (legacy.rows[0]?.database_name !== expected || assignment.database_name !== expected) {
+        throw new HttpError(409, 'tenant_storage_mapping_invalid');
+      }
+      return {
+        targetId: assignment.target_id,
+        mode: 'dedicated',
+        serverId: 'primary',
+        databaseName: expected,
+        schemaVersion: assignment.schema_version ?? null,
+        assignedBy: 'legacy-backfill',
+      };
+    }
+    const targetId = assignment.target_id as string;
+    const retrySnapshotMatches = Boolean(
+      deletionRetrySnapshot &&
+      deletionRetrySnapshot.environment === (process.env.NODE_ENV || 'production') &&
+      deletionRetrySnapshot.target_id === targetId &&
+      deletionRetrySnapshot.server_id === assignment.server_id &&
+      deletionRetrySnapshot.database_name === assignment.database_name &&
+      deletionRetrySnapshot.storage_mode === assignment.storage_mode &&
+      (deletionRetrySnapshot.schema_version ?? null) === (assignment.schema_version ?? null),
+    );
+    // A persisted deletion snapshot is the only authority allowed to bypass
+    // normal readiness/enabled checks. This is cleanup-only: runtime/admin
+    // routing continues to require an enabled server and a ready target.
+    if (!assignment.assigned_by ||
+        (!isStorageAssignmentReady(assignment) && !retrySnapshotMatches)) {
+      throw new HttpError(409, 'tenant_storage_target_not_ready');
+    }
+    const expectedDedicated = `biz_${tenantId.replace(/-/g, '').slice(0, 24)}`;
+    if (assignment.storage_mode === 'dedicated' && assignment.database_name !== expectedDedicated) {
+      throw new HttpError(409, 'tenant_storage_mapping_invalid');
+    }
+    if (assignment.storage_mode === 'shared' && !/^btime_shared(?:_[a-z0-9]+)*$/.test(assignment.database_name)) {
+      throw new HttpError(409, 'tenant_storage_mapping_invalid');
+    }
+    if (assignment.storage_mode !== 'shared' && assignment.storage_mode !== 'dedicated') {
+      throw new HttpError(409, 'tenant_storage_mapping_invalid');
+    }
+    return {
+      targetId,
+      mode: assignment.storage_mode,
+      serverId: assignment.server_id,
+      databaseName: assignment.database_name,
+      schemaVersion: assignment.schema_version,
+      assignedBy: assignment.assigned_by,
+    };
+  }
+
+  // Compatibility for a pre-044 tenant that has only the original mapping.
+  const legacyDatabaseName = await getTenantDatabase(registry, tenantId);
+  return {
+    targetId: null,
+    mode: 'dedicated',
+    serverId: 'primary',
+    databaseName: legacyDatabaseName,
+    schemaVersion: null,
+    assignedBy: null,
+  };
+}
+
+async function deleteTenantRowsFromSharedDatabase(db: pg.Client, tenantId: string): Promise<void> {
+  await db.query('BEGIN');
+  try {
+    // Lock the tenant anchor first so concurrent inserts referencing this
+    // business cannot race the tenant-wide cleanup transaction.
+    await db.query('SELECT id FROM public.businesses WHERE id = $1 FOR UPDATE', [tenantId]);
+    const tables = await db.query(
+      `SELECT c.relname AS table_name
+         FROM pg_class c
+         JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public'
+          AND c.relkind IN ('r', 'p')
+          AND NOT c.relispartition
+          AND c.relname <> 'businesses'
+          AND EXISTS (
+            SELECT 1 FROM pg_attribute a
+             WHERE a.attrelid = c.oid AND a.attname = 'tenant_id'
+               AND a.attnum > 0 AND NOT a.attisdropped
+          )
+        ORDER BY c.relname`,
+    );
+    const tableNames = tables.rows.map((row: { table_name: string }) => row.table_name as string);
+
+    // Delete child rows first. If a parent is encountered before a restrictive
+    // child FK, defer that table to the next pass. The operation remains atomic.
+    for (let pass = 0; pass <= tableNames.length; pass++) {
+      let deletedRows = 0;
+      for (let index = 0; index < tableNames.length; index++) {
+        const savepoint = `tenant_delete_${pass}_${index}`;
+        await db.query(`SAVEPOINT ${savepoint}`);
+        try {
+          const deleted = await db.query(
+            `DELETE FROM public.${quoteIdentifier(tableNames[index])} WHERE tenant_id = $1`,
+            [tenantId],
+          );
+          deletedRows += deleted.rowCount ?? 0;
+          await db.query(`RELEASE SAVEPOINT ${savepoint}`);
+        } catch (error) {
+          await db.query(`ROLLBACK TO SAVEPOINT ${savepoint}`);
+          await db.query(`RELEASE SAVEPOINT ${savepoint}`);
+          if ((error as { code?: string }).code !== '23503') throw error;
+        }
+      }
+      if (deletedRows === 0) break;
+    }
+
+    for (const tableName of tableNames) {
+      const remaining = await db.query(
+        `SELECT EXISTS (SELECT 1 FROM public.${quoteIdentifier(tableName)} WHERE tenant_id = $1) AS remains`,
+        [tenantId],
+      );
+      if (remaining.rows[0]?.remains === true) {
+        throw new Error(`shared_tenant_cleanup_incomplete:${tableName}`);
+      }
+    }
+
+    await db.query('DELETE FROM public.businesses WHERE id = $1', [tenantId]);
+    await db.query('COMMIT');
+  } catch (error) {
+    await db.query('ROLLBACK').catch(() => {});
+    throw error;
+  }
+}
+
+function assertTenantStorageManifest(tenantId: string, keys: string[]): void {
+  if (!keys.every((key) => isTenantStorageKey(tenantId, key))) {
+    throw new HttpError(
+      409,
+      'business_media_manifest_invalid',
+      'מחיקת העסק נעצרה: נמצאו מפתחות מדיה שאינם שייכים לעסק או שאינם בפורמט תקין.',
+    );
+  }
 }
 
 async function hasDomainVerification(domain: string, tenantId: string): Promise<boolean> {
@@ -309,12 +595,6 @@ function phone(value: string | undefined): string | null {
   const normalized = normalizeILPhone(value);
   if (!normalized) throw new HttpError(400, 'invalid_il_phone');
   return normalized;
-}
-
-function databaseUrl(baseUrl: string, databaseName: string): string {
-  const url = new URL(baseUrl);
-  url.pathname = `/${databaseName}`;
-  return url.toString();
 }
 
 function quoteIdentifier(identifier: string): string {
@@ -434,6 +714,379 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
   app.addHook('preHandler', async (req) => {
     if (!env.SUPERADMIN_API_TOKEN && !env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'admin_not_configured');
     if (!authorized(req) && !(await authorizedBySession(req))) throw new HttpError(401, 'unauthorized');
+  });
+
+  // Register a PostgreSQL server only after its admin connection is configured
+  // server-side. Credentials never enter the request body or Registry.
+  app.post('/storage/servers', async (req) => {
+    const input = StorageServerInput.parse(req.body);
+    if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
+    const adminUrl = adminServerConnectionString(input.server_id, process.env);
+    // Validate that the runtime URL is configured as well; it is used by tenant traffic.
+    runtimeCredentialsForTarget(input.server_id, process.env);
+    const probe = await connectClientWithRetry(adminUrl, {
+      ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
+    });
+    let currentDatabase: string;
+    try {
+      const result = await probe.query('SELECT current_database() AS database_name');
+      currentDatabase = String(result.rows[0]?.database_name ?? '');
+      if (!currentDatabase) throw new Error('storage_server_connection_probe_failed');
+    } finally {
+      await probe.end().catch(() => {});
+    }
+
+    const registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, {
+      ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
+    });
+    try {
+      const envKey = input.server_id === 'primary'
+        ? (process.env.STORAGE_SERVER_PRIMARY_ADMIN_DATABASE_URL
+          ? 'STORAGE_SERVER_PRIMARY_ADMIN_DATABASE_URL'
+          : 'DATABASE_ADMIN_URL')
+        : `STORAGE_SERVER_${input.server_id.toUpperCase().replace(/[^A-Z0-9]/g, '_')}_ADMIN_DATABASE_URL`;
+      const saved = await registry.query(
+        `INSERT INTO app.storage_servers
+           (server_id, display_name, provider, secret_reference, enabled, updated_at)
+         VALUES ($1, $2, $3, $4, true, now())
+         ON CONFLICT (server_id) DO UPDATE SET
+           display_name = EXCLUDED.display_name,
+           provider = EXCLUDED.provider,
+           secret_reference = EXCLUDED.secret_reference,
+           enabled = true,
+           updated_at = now()
+         RETURNING server_id, display_name, provider, enabled`,
+        [input.server_id, input.display_name, input.provider ?? null, `env:${envKey}`],
+      );
+      await registry.query(
+        `INSERT INTO public.platform_audit_log
+           (actor_type, actor_email, action, metadata)
+         VALUES ('super_admin', 'super_admin', 'storage_server_registered', $1::jsonb)`,
+        [JSON.stringify({ server_id: input.server_id, provider: input.provider ?? null, probe_database: currentDatabase })],
+      );
+      return { server: saved.rows[0], admin_connection_verified: true, runtime_url_configured: true };
+    } finally {
+      await registry.end().catch(() => {});
+    }
+  });
+
+  // Creates and validates the server's one designated Shared database. Existing
+  // unregistered databases are never adopted or overwritten by this operation.
+  app.post('/storage/shared-target', async (req) => {
+    const input = z.object({
+      server_id: z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/),
+    }).strict().parse(req.body);
+    if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
+
+    const options = { ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined };
+    const databaseName = 'btime_shared';
+    const adminBaseUrl = adminServerConnectionString(input.server_id, process.env);
+    const admin = await connectClientWithRetry(adminBaseUrl, options);
+    let registry: pg.Client | undefined;
+    let tenantAdmin: pg.Client | undefined;
+    let databaseCreated = false;
+    let targetId: string | undefined;
+    let operationId: string | undefined;
+    const migrationFiles = readdirSync(join(process.cwd(), 'migrations'))
+      .filter((file) => /^tenant-\\d{3}[-_][a-z0-9_-]+\\.sql$/i.test(file))
+      .sort();
+    const schemaVersion = migrationFiles[migrationFiles.length - 1] ?? 'tenant-schema.sql';
+
+    try {
+      registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, options);
+      await registry.query('BEGIN');
+      try {
+        const server = await registry.query(
+          'SELECT server_id FROM app.storage_servers WHERE server_id = $1 AND enabled = true FOR UPDATE',
+          [input.server_id],
+        );
+        if (!server.rowCount) throw new HttpError(409, 'storage_server_not_enabled');
+        const existingShared = await registry.query(
+          `SELECT target_id, lifecycle_state FROM app.storage_targets
+            WHERE server_id = $1 AND storage_mode = 'shared' AND is_default_shared = true
+            FOR UPDATE`,
+          [input.server_id],
+        );
+        if (existingShared.rowCount && existingShared.rows[0].lifecycle_state !== 'error') {
+          throw new HttpError(409, 'shared_target_already_registered');
+        }
+        const physical = await admin.query(
+          'SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1) AS exists',
+          [databaseName],
+        );
+        if (physical.rows[0]?.exists === true) {
+          throw new HttpError(409, 'shared_database_exists_unregistered',
+            'A database with the Shared target name already exists. It must be reviewed and explicitly adopted before use.');
+        }
+        const existingTarget = await registry.query(
+          `SELECT target_id, lifecycle_state FROM app.storage_targets
+            WHERE server_id = $1 AND database_name = $2 AND storage_mode = 'shared'
+            FOR UPDATE`,
+          [input.server_id, databaseName],
+        );
+        if (existingTarget.rowCount) {
+          if (existingTarget.rows[0].lifecycle_state !== 'error') {
+            throw new HttpError(409, 'shared_target_already_registered');
+          }
+          targetId = existingTarget.rows[0].target_id;
+          await registry.query(
+            `UPDATE app.storage_targets
+                SET is_default_shared = true, lifecycle_state = 'provisioning',
+                    schema_version = $2, readiness_verified_at = NULL,
+                    readiness_error = NULL, updated_at = now()
+              WHERE target_id = $1`,
+            [targetId, schemaVersion],
+          );
+        } else {
+          const target = await registry.query(
+            `INSERT INTO app.storage_targets
+               (server_id, database_name, storage_mode, is_default_shared, lifecycle_state, schema_version)
+             VALUES ($1, $2, 'shared', true, 'provisioning', $3)
+             RETURNING target_id`,
+            [input.server_id, databaseName, schemaVersion],
+          );
+          targetId = target.rows[0].target_id;
+        }
+        const operation = await registry.query(
+          `INSERT INTO app.storage_operations
+             (operation_type, tenant_id, idempotency_key, target_snapshot, status, requested_by, started_at)
+           VALUES ('provision', NULL, $1, $2::jsonb, 'running', 'super_admin_shared_target', now())
+           RETURNING operation_id`,
+          [`shared-target:${input.server_id}:${databaseName}:${randomUUID()}`, JSON.stringify({
+            environment: process.env.NODE_ENV || 'production',
+            server_id: input.server_id,
+            target_id: targetId,
+            database_name: databaseName,
+            storage_mode: 'shared',
+            schema_version: schemaVersion,
+          })],
+        );
+        operationId = operation.rows[0].operation_id;
+        await registry.query('COMMIT');
+      } catch (error) {
+        await registry.query('ROLLBACK').catch(() => {});
+        throw error;
+      }
+
+      await admin.query(`CREATE DATABASE ${quoteIdentifier(databaseName)}`);
+      databaseCreated = true;
+      tenantAdmin = await connectClientWithRetry(
+        adminConnectionStringForTarget(input.server_id, databaseName, process.env), options,
+      );
+      const schema = readFileSync(join(process.cwd(), 'migrations/tenant-schema.sql'), 'utf8');
+      await tenantAdmin.query(schema);
+      await configureTenantRuntimeRole(tenantAdmin, input.server_id, process.env);
+      await admin.query(`GRANT CONNECT ON DATABASE ${quoteIdentifier(databaseName)} TO app_runtime, app_superadmin`);
+      await applyTenantMigrations(tenantAdmin);
+      await assertTenantRlsSecurity(tenantAdmin, `${input.server_id}/${databaseName}`);
+
+      const runtime = await connectClientWithRetry(
+        runtimeConnectionStringForTarget(input.server_id, databaseName, process.env), options,
+      );
+      try {
+        await runtime.query('SELECT 1');
+      } finally {
+        await runtime.end().catch(() => {});
+      }
+
+      await registry.query('BEGIN');
+      try {
+        await registry.query(
+          `UPDATE app.storage_targets
+              SET lifecycle_state = 'ready', readiness_verified_at = now(),
+                  schema_version = $2, readiness_error = NULL, updated_at = now()
+            WHERE target_id = $1 AND lifecycle_state = 'provisioning'`,
+          [targetId, schemaVersion],
+        );
+        const defaultPolicy = await registry.query(
+          `INSERT INTO app.storage_default_policy
+             (policy_id, default_server_id, default_mode, default_shared_target_id, updated_by)
+           VALUES (1, $1, 'shared', $2, 'shared_target_bootstrap')
+           ON CONFLICT (policy_id) DO NOTHING
+           RETURNING policy_id`,
+          [input.server_id, targetId],
+        );
+        await registry.query(
+          `UPDATE app.storage_operations SET status = 'succeeded', completed_at = now()
+            WHERE operation_id = $1 AND status = 'running'`,
+          [operationId],
+        );
+        await registry.query(
+          `INSERT INTO public.platform_audit_log
+             (actor_type, actor_email, action, metadata)
+           VALUES ('super_admin', 'super_admin', 'shared_storage_target_provisioned', $1::jsonb)`,
+          [JSON.stringify({
+            server_id: input.server_id, target_id: targetId, database_name: databaseName,
+            schema_version: schemaVersion, default_policy_initialized: Boolean(defaultPolicy.rowCount),
+          })],
+        );
+        if (defaultPolicy.rowCount) {
+          await registry.query(
+            `INSERT INTO public.platform_audit_log
+               (actor_type, actor_email, action, metadata)
+             VALUES ('system', 'storage-bootstrap', 'storage_default_policy_initialized', $1::jsonb)`,
+            [JSON.stringify({ default_mode: 'shared', default_server_id: input.server_id, default_shared_target_id: targetId })],
+          );
+        }
+        await registry.query('COMMIT');
+      } catch (error) {
+        await registry.query('ROLLBACK').catch(() => {});
+        throw error;
+      }
+      return { target: { target_id: targetId, server_id: input.server_id, database_name: databaseName, storage_mode: 'shared', lifecycle_state: 'ready' } };
+    } catch (error) {
+      if (tenantAdmin) {
+        await tenantAdmin.end().catch(() => {});
+        tenantAdmin = undefined;
+      }
+      let cleanupFailed = false;
+      if (databaseCreated) {
+        try {
+          await admin.query(`DROP DATABASE IF EXISTS ${quoteIdentifier(databaseName)} WITH (FORCE)`);
+        } catch (cleanupError) {
+          cleanupFailed = true;
+          req.log.error({ err: cleanupError, serverId: input.server_id, databaseName }, 'Shared target provisioning cleanup failed');
+        }
+      }
+      if (targetId && registry) {
+        await registry.query(
+          `UPDATE app.storage_targets
+              SET lifecycle_state = 'error', is_default_shared = false,
+                  readiness_verified_at = NULL, readiness_error = $2, updated_at = now()
+            WHERE target_id = $1`,
+          [targetId, (error instanceof Error ? error.message : 'shared_target_provisioning_failed').slice(0, 1900)],
+        ).catch(() => {});
+      }
+      if (operationId && registry) {
+        await registry.query(
+          `UPDATE app.storage_operations
+              SET status = 'failed', last_error = $2, completed_at = now()
+            WHERE operation_id = $1 AND status <> 'succeeded'`,
+          [operationId, (error instanceof Error ? error.message : 'shared_target_provisioning_failed').slice(0, 3900)],
+        ).catch(() => {});
+      }
+      if (error instanceof HttpError) throw error;
+      req.log.error({ err: error, serverId: input.server_id, databaseName, cleanupFailed }, 'Shared target provisioning failed');
+      throw new HttpError(500, cleanupFailed ? 'shared_target_cleanup_pending' : 'shared_target_provisioning_failed');
+    } finally {
+      if (tenantAdmin) await tenantAdmin.end().catch(() => {});
+      await admin.end().catch(() => {});
+      if (registry) await registry.end().catch(() => {});
+    }
+  });
+
+  // Read-only catalog for the Super Admin creation UI. This does not connect to
+  // external servers, create infrastructure, or select a global default.
+  app.get('/storage/default-policy', async () => {
+    if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
+    const registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, {
+      ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
+    });
+    try {
+      const result = await registry.query(
+        `SELECT default_mode, default_server_id, default_shared_target_id, updated_at, updated_by
+           FROM app.storage_default_policy WHERE policy_id = 1`,
+      );
+      return {
+        policy: result.rows[0]
+          ? { ...result.rows[0], configured: true }
+          : {
+              default_mode: 'shared',
+              default_server_id: null,
+              default_shared_target_id: null,
+              configured: false,
+            },
+      };
+    } finally {
+      await registry.end().catch(() => {});
+    }
+  });
+
+  app.put('/storage/default-policy', async (req) => {
+    const input = StorageDefaultPolicyInput.parse(req.body);
+    if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
+    const registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, {
+      ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
+    });
+    try {
+      await registry.query('BEGIN');
+      try {
+        const server = await registry.query(
+          'SELECT 1 FROM app.storage_servers WHERE server_id = $1 AND enabled = true FOR SHARE',
+          [input.default_server_id],
+        );
+        if (!server.rowCount) throw new HttpError(409, 'storage_server_not_enabled');
+        if (input.default_mode === 'shared') {
+          const target = await registry.query(
+            `SELECT 1 FROM app.storage_targets
+              WHERE target_id = $1 AND server_id = $2 AND storage_mode = 'shared'
+                AND is_default_shared = true AND lifecycle_state = 'ready'
+                AND schema_version IS NOT NULL AND readiness_verified_at IS NOT NULL
+              FOR SHARE`,
+            [input.default_shared_target_id, input.default_server_id],
+          );
+          if (!target.rowCount) throw new HttpError(409, 'shared_target_not_ready');
+        }
+        const saved = await registry.query(
+          `INSERT INTO app.storage_default_policy
+             (policy_id, default_server_id, default_mode, default_shared_target_id, updated_at, updated_by)
+           VALUES (1, $1, $2, $3, now(), 'super_admin')
+           ON CONFLICT (policy_id) DO UPDATE SET
+             default_server_id = EXCLUDED.default_server_id,
+             default_mode = EXCLUDED.default_mode,
+             default_shared_target_id = EXCLUDED.default_shared_target_id,
+             updated_at = now(),
+             updated_by = 'super_admin'
+           RETURNING default_mode, default_server_id, default_shared_target_id, updated_at, updated_by`,
+          [input.default_server_id, input.default_mode, input.default_shared_target_id ?? null],
+        );
+        await registry.query(
+          `INSERT INTO public.platform_audit_log
+             (actor_type, actor_email, action, metadata)
+           VALUES ('super_admin', 'super_admin', 'storage_default_policy_updated', $1::jsonb)`,
+          [JSON.stringify({
+            default_mode: input.default_mode,
+            default_server_id: input.default_server_id,
+            default_shared_target_id: input.default_shared_target_id ?? null,
+          })],
+        );
+        await registry.query('COMMIT');
+        return { saved: true, policy: saved.rows[0] };
+      } catch (error) {
+        await registry.query('ROLLBACK').catch(() => {});
+        throw error;
+      }
+    } finally {
+      await registry.end().catch(() => {});
+    }
+  });
+
+  app.get('/storage/creation-options', async () => {
+    if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
+    const registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, {
+      ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
+    });
+    try {
+      const result = await registry.query(
+        `SELECT s.server_id, s.display_name, s.provider,
+                t.target_id AS shared_target_id, t.database_name AS shared_database_name
+           FROM app.storage_servers s
+           LEFT JOIN app.storage_targets t
+             ON t.server_id = s.server_id AND t.storage_mode = 'shared'
+            AND t.is_default_shared = true AND t.lifecycle_state = 'ready'
+            AND t.schema_version IS NOT NULL AND t.readiness_verified_at IS NOT NULL
+          WHERE s.enabled = true
+          ORDER BY s.display_name, s.server_id`,
+      );
+      return { servers: result.rows.map((row) => ({
+        server_id: row.server_id, display_name: row.display_name, provider: row.provider,
+        shared_target: row.shared_target_id ? {
+          target_id: row.shared_target_id, database_name: row.shared_database_name,
+        } : null,
+      })) };
+    } finally {
+      await registry.end().catch(() => {});
+    }
   });
 
   app.get('/channel-entitlements', async (req) => {
@@ -1147,15 +1800,13 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       let outboxOnlyRows: Array<Record<string, unknown>> = [];
       let outboxOnlyTotal = 0;
       if (input.tenant_id && !input.manual_review_only &&
-          (!input.settlement_state || input.settlement_state === 'not_reserved') &&
-          env.DATABASE_ADMIN_URL) {
+          (!input.settlement_state || input.settlement_state === 'not_reserved')) {
         const business = await registry.query(
           'SELECT name, slug FROM public.businesses WHERE id = $1',
           [input.tenant_id],
         );
         if (business.rowCount) {
-          const databaseName = await getTenantDatabase(registry, input.tenant_id);
-          const tenant = await connectClientWithRetry(databaseUrl(env.DATABASE_ADMIN_URL, databaseName), {
+          const tenant = await connectClientWithRetry(await getTenantAdminConnectionString(registry, input.tenant_id), {
             ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
           });
           try {
@@ -1197,7 +1848,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
                       o.created_at, o.updated_at,
                       NULLIF(to_jsonb(o)->>'completed_at', '')::timestamptz AS completed_at
                  FROM public.communication_outbox o
-                WHERE NOT (o.id = ANY($4::uuid[]))
+                WHERE o.tenant_id = $1
+                  AND NOT (o.id = ANY($4::uuid[]))
                   AND (COALESCE($5::text, '') = '' OR o.id::text ILIKE '%' || $5 || '%'
                     OR COALESCE(o.last_error_code, '') ILIKE '%' || $5 || '%'
                     OR COALESCE(o.provider_response_code, '') ILIKE '%' || $5 || '%')
@@ -1370,11 +2022,10 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
             : latestInventoryEvent?.event_type === 'release' ? 'settled_released' : 'not_reserved';
 
         let item: Record<string, unknown> | null = null;
-        if (business.rowCount && env.DATABASE_ADMIN_URL) {
+        if (business.rowCount) {
           try {
-            const databaseName = await getTenantDatabase(registry, tenantId);
             tenant = new pg.Client({
-              connectionString: databaseUrl(env.DATABASE_ADMIN_URL, databaseName),
+              connectionString: await getTenantAdminConnectionString(registry, tenantId),
               connectionTimeoutMillis: 5000,
               ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
             });
@@ -1389,8 +2040,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
                       provider_response_code, provider_status_source, last_error_code,
                       created_at, updated_at, accepted_at, delivered_at, failed_at
                  FROM public.communication_outbox
-                WHERE id = $1`,
-              [communicationId],
+                WHERE tenant_id = $1 AND id = $2`,
+              [tenantId, communicationId],
             );
             if (outboxOnly.rowCount) item = outboxOnly.rows[0] as Record<string, unknown>;
           } catch (error) {
@@ -1470,10 +2121,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       if (central.rows[0].business_exists !== true) {
         return { central: central.rows[0], outbox: null, inventory_events: inventoryEvents.rows };
       }
-      if (!env.DATABASE_ADMIN_URL) throw new HttpError(503, 'communication_queue_detail_unavailable');
-      const databaseName = await getTenantDatabase(registry, tenantId);
       tenant = new pg.Client({
-        connectionString: databaseUrl(env.DATABASE_ADMIN_URL, databaseName),
+        connectionString: await getTenantAdminConnectionString(registry, tenantId),
         connectionTimeoutMillis: 5000,
         ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
       });
@@ -1488,8 +2137,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
                 provider_response_code, provider_status_source, last_error_code,
                 created_at, updated_at, accepted_at, delivered_at, failed_at
            FROM public.communication_outbox
-          WHERE id = $1`,
-        [communicationId],
+          WHERE tenant_id = $1 AND id = $2`,
+        [tenantId, communicationId],
       );
       if (!outbox.rowCount) {
         return { central: central.rows[0], outbox: null, inventory_events: inventoryEvents.rows };
@@ -1525,11 +2174,19 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     const registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, {
       ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
     });
+    const retryLeaseOwner = 'manual-retry:' + randomUUID();
+    let registryTransactionOpen = false;
     try {
+      // Cross-database retry is a small recoverable saga. First reserve the
+      // central queue row with a lease, then reopen the authoritative Tenant
+      // Outbox, and only then release the queue row back to pending. If the
+      // process crashes at either boundary, the ordinary Worker reclaims the
+      // expired processing lease and reconciles against the Tenant Outbox.
       await registry.query('BEGIN');
+      registryTransactionOpen = true;
       const row = await registry.query(
         `SELECT status, provider_status, provider_run_id, provider_inventory_reserved_units,
-                last_error_code, created_at
+                attempt_count, capacity_attempt_count, last_error_code, created_at
            FROM public.platform_communication_dispatch_queue
           WHERE tenant_id = $1 AND communication_id = $2
           FOR UPDATE`,
@@ -1538,39 +2195,101 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       if (!row.rowCount) throw new HttpError(404, 'communication_queue_item_not_found');
       const current = row.rows[0] as {
         status: string; provider_status: string | null; provider_run_id: string | null;
-        provider_inventory_reserved_units: number; last_error_code: string | null; created_at: Date;
+        provider_inventory_reserved_units: number; attempt_count: number; capacity_attempt_count: number;
+        last_error_code: string | null; created_at: Date;
       };
       if (current.status !== 'failed' || current.provider_status !== null ||
           current.provider_run_id !== null || Number(current.provider_inventory_reserved_units) !== 0) {
         throw new HttpError(409, 'communication_queue_item_not_safely_retryable',
           'אפשר לנסות שוב רק לאחר כשל פנימי ודאי, לפני פנייה לספק וללא שריון פתוח.');
       }
-      const { reopenFailedCommunication } = await import('../communicationOutbox');
-      const reopened = await reopenFailedCommunication(tenantId, communicationId);
-      if (!reopened) {
-        throw new HttpError(409, 'communication_outbox_item_not_reopenable',
-          'רשומת ההודעה אינה ניתנת לפתיחה מחדש. ייתכן שהיא ישנה, כבר טופלה או שיש לה שריון.');
-      }
-      const updated = await registry.query(
+      const actor = await resolveSuperAdminActor(req);
+      const claimed = await registry.query(
         `UPDATE public.platform_communication_dispatch_queue
-            SET status = 'pending', attempt_count = 0, capacity_attempt_count = 0,
-                available_at = now(), locked_until = NULL, locked_by = NULL,
-                last_error_code = NULL, completed_at = NULL, updated_at = now()
+            SET status = 'processing', attempt_count = 0, capacity_attempt_count = 0,
+                provider_account_id = NULL, provider_inventory_reserved_units = 0,
+                provider_inventory_reservation_key = NULL,
+                locked_until = now() + interval '5 minutes', locked_by = $3, updated_at = now()
           WHERE tenant_id = $1 AND communication_id = $2 AND status = 'failed'
           RETURNING id`,
-        [tenantId, communicationId],
+        [tenantId, communicationId, retryLeaseOwner],
       );
-      if (!updated.rowCount) throw new HttpError(409, 'communication_queue_retry_race');
-      const actor = await resolveSuperAdminActor(req);
+      if (!claimed.rowCount) throw new HttpError(409, 'communication_queue_retry_race');
       await registry.query(
         `INSERT INTO public.platform_audit_log (actor_type, actor_email, action, metadata)
-         VALUES ('super_admin', $1, 'communication_queue_manual_retry', $2::jsonb)`,
+         VALUES ('super_admin', $1, 'communication_queue_manual_retry_claimed', $2::jsonb)`,
         [actor.email, JSON.stringify({
           tenant_id: tenantId, communication_id: communicationId,
+          retry_lease_owner: retryLeaseOwner,
           previous_error_code: current.last_error_code, previous_created_at: current.created_at,
         })],
       );
       await registry.query('COMMIT');
+      registryTransactionOpen = false;
+
+      const { reopenFailedCommunication } = await import('../communicationOutbox');
+      let reopened = false;
+      try {
+        reopened = await reopenFailedCommunication(tenantId, communicationId);
+      } catch (error) {
+        // Do not release the lease on an ambiguous Tenant commit. The Worker
+        // will inspect the authoritative Outbox after lease expiry and either
+        // process the reopened intent or close the still-failed queue row.
+        console.warn('Manual communication retry Tenant Outbox step is uncertain; queue lease retained for recovery.', {
+          tenantId, communicationId,
+          error: error instanceof Error ? error.message : 'unknown error',
+        });
+        throw new HttpError(503, 'communication_queue_retry_recovery_pending',
+          'פתיחת ההודעה בתהליך התאוששות. יש לרענן את התור לפני ניסיון נוסף.');
+      }
+
+      if (!reopened) {
+        await registry.query('BEGIN');
+        registryTransactionOpen = true;
+        await registry.query(
+          `UPDATE public.platform_communication_dispatch_queue
+              SET status = 'failed', attempt_count = $4, capacity_attempt_count = $5,
+                  locked_until = NULL, locked_by = NULL, updated_at = now()
+            WHERE tenant_id = $1 AND communication_id = $2
+              AND status = 'processing' AND locked_by = $3`,
+          [tenantId, communicationId, retryLeaseOwner, current.attempt_count, current.capacity_attempt_count],
+        );
+        await registry.query(
+          `INSERT INTO public.platform_audit_log (actor_type, actor_email, action, metadata)
+           VALUES ('super_admin', $1, 'communication_queue_manual_retry_not_reopened', $2::jsonb)`,
+          [actor.email, JSON.stringify({ tenant_id: tenantId, communication_id: communicationId })],
+        );
+        await registry.query('COMMIT');
+        registryTransactionOpen = false;
+        throw new HttpError(409, 'communication_outbox_item_not_reopenable',
+          'רשומת ההודעה אינה ניתנת לפתיחה מחדש. ייתכן שהיא ישנה, כבר טופלה או שיש לה שריון.');
+      }
+
+      await registry.query('BEGIN');
+      registryTransactionOpen = true;
+      const updated = await registry.query(
+        `UPDATE public.platform_communication_dispatch_queue
+            SET status = 'pending', attempt_count = 0, capacity_attempt_count = 0,
+                available_at = now(), locked_until = NULL, locked_by = NULL,
+                provider_account_id = NULL, provider_inventory_reserved_units = 0,
+                provider_inventory_reservation_key = NULL,
+                last_error_code = NULL, completed_at = NULL, updated_at = now()
+          WHERE tenant_id = $1 AND communication_id = $2
+            AND status = 'processing' AND locked_by = $3
+          RETURNING id`,
+        [tenantId, communicationId, retryLeaseOwner],
+      );
+      if (!updated.rowCount) {
+        throw new HttpError(503, 'communication_queue_retry_lease_lost',
+          'ההודעה נפתחה ב־Outbox, אך נעילת התור השתנתה. מנגנון ה־Worker ישלים התאוששות; יש לרענן את התור.');
+      }
+      await registry.query(
+        `INSERT INTO public.platform_audit_log (actor_type, actor_email, action, metadata)
+         VALUES ('super_admin', $1, 'communication_queue_manual_retry', $2::jsonb)`,
+        [actor.email, JSON.stringify({ tenant_id: tenantId, communication_id: communicationId })],
+      );
+      await registry.query('COMMIT');
+      registryTransactionOpen = false;
       void import('../communicationQueue').then(({ runCommunicationWorker }) =>
         runCommunicationWorker().catch((error) => console.warn(
           'Manual communication retry worker nudge failed; scheduled worker will recover.',
@@ -1578,13 +2297,17 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         )));
       return { retried: true, message: 'ההודעה הוחזרה לתור ותעבור שוב את כל בדיקות הזכאות והמלאי.' };
     } catch (error) {
-      await registry.query('ROLLBACK').catch(() => {});
+      if (registryTransactionOpen) {
+        await registry.query('ROLLBACK').catch(() => {});
+        registryTransactionOpen = false;
+      }
+      // A post-claim failure deliberately leaves the five-minute lease in
+      // place. Expiry makes the normal Worker the single recovery authority.
       throw error;
     } finally {
       await registry.end().catch(() => {});
     }
   });
-
 
   app.post('/communication-queue/:tenantId/:communicationId/reconcile', async (req) => {
     const { tenantId, communicationId } = z.object({
@@ -1712,9 +2435,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         const quantityDelta = monthlyAllowanceDelta(currentAllowance, targetAllowance);
         let actualUnitsUsed = 0;
         if (input.action === 'subtract') {
-          if (!env.DATABASE_ADMIN_URL) throw new HttpError(503, 'communication_usage_unavailable', 'לא ניתן לוודא את השימוש בפועל כרגע. לא בוצעה הפחתה.');
-          const databaseName = await getTenantDatabase(registry, id);
-          const tenant = new pg.Client({ connectionString: databaseUrl(env.DATABASE_ADMIN_URL, databaseName), connectionTimeoutMillis: 5000, ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined });
+          const tenant = new pg.Client({ connectionString: await getTenantAdminConnectionString(registry, id), connectionTimeoutMillis: 5000, ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined });
           try {
             await tenant.connect();
             const used = await tenant.query(
@@ -1898,12 +2619,19 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
     });
     let requeuedCount = 0;
+    let notReopenedCount = 0;
     const channelCounts: Record<string, number> = {};
     const requeuedSummaryEvents: Array<{ queueId: string; communicationId: string; channel: 'sms' | 'whatsapp'; periodStart: string; updatedAt: Date }> = [];
+    let registryTransactionOpen = false;
     try {
+      // Reserve each central row before touching the separate Tenant DB. The
+      // five-minute lease makes a crash recoverable by the ordinary Worker:
+      // after expiry it inspects the authoritative Outbox and either processes
+      // the reopened intent or closes the still-failed central row.
       await registry.query('BEGIN');
+      registryTransactionOpen = true;
       const candidates = await registry.query(
-`SELECT id, communication_id, channel, created_at
+        `SELECT id, communication_id, channel, created_at, attempt_count
            FROM public.platform_communication_dispatch_queue
           WHERE tenant_id = $1 AND status = 'failed'
             AND provider_status IS NULL
@@ -1916,43 +2644,103 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         [id, RETRYABLE_COMMUNICATION_QUEUE_ERRORS],
       );
 
-      const { reopenFailedCommunication } = await import('../communicationOutbox');
-      for (const job of candidates.rows as Array<{ id: string; communication_id: string; channel: 'sms' | 'whatsapp'; created_at: Date }>) {
-        const reopened = await reopenFailedCommunication(id, job.communication_id);
-        if (!reopened) continue;
-
-        const queued = await registry.query(
+      const claimedJobs: Array<{
+        id: string; communication_id: string; channel: 'sms' | 'whatsapp';
+        created_at: Date; attempt_count: number; leaseOwner: string;
+      }> = [];
+      for (const job of candidates.rows as Array<{
+        id: string; communication_id: string; channel: 'sms' | 'whatsapp'; created_at: Date; attempt_count: number;
+      }>) {
+        const leaseOwner = 'manual-retry:' + randomUUID();
+        const claimed = await registry.query(
           `UPDATE public.platform_communication_dispatch_queue
-              SET status = 'pending', attempt_count = 0,
-                  capacity_attempt_count = capacity_attempt_count + 1,
-                  available_at = now(), locked_until = NULL, locked_by = NULL,
+              SET status = 'processing', attempt_count = 0,
                   provider_account_id = NULL, provider_inventory_reserved_units = 0,
                   provider_inventory_reservation_key = NULL,
-                  last_error_code = NULL, updated_at = now()
-            WHERE id = $1 AND tenant_id = $2 AND status = 'failed'
+                  locked_until = now() + interval '5 minutes', locked_by = $2, updated_at = now()
+            WHERE id = $1 AND tenant_id = $3 AND status = 'failed'
               AND provider_status IS NULL AND provider_inventory_reserved_units = 0
-            RETURNING id, updated_at`,
-          [job.id, id],
+            RETURNING id`,
+          [job.id, leaseOwner, id],
         );
-        if (!queued.rowCount) continue;
-        requeuedCount++;
-        channelCounts[job.channel] = (channelCounts[job.channel] ?? 0) + 1;
-        requeuedSummaryEvents.push({
-          queueId: job.id,
-          communicationId: job.communication_id,
-          channel: job.channel,
-          periodStart: new Date(job.created_at).toISOString().slice(0, 7) + '-01',
-          updatedAt: queued.rows[0].updated_at as Date,
-        });
+        if (claimed.rowCount) claimedJobs.push({ ...job, leaseOwner });
+      }
+      await registry.query(
+        `INSERT INTO public.platform_audit_log
+           (actor_type, actor_email, action, tenant_id, metadata)
+         VALUES ('super_admin', 'super_admin', 'communication_queue_transient_retry_claimed', $1, $2::jsonb)`,
+        [id, JSON.stringify({ claimed_count: claimedJobs.length, max_batch_size: 100 })],
+      );
+      await registry.query('COMMIT');
+      registryTransactionOpen = false;
+
+      const { reopenFailedCommunication } = await import('../communicationOutbox');
+      for (const job of claimedJobs) {
+        try {
+          const reopened = await reopenFailedCommunication(id, job.communication_id);
+          if (!reopened) {
+            await registry.query(
+              `UPDATE public.platform_communication_dispatch_queue
+                  SET status = 'failed', attempt_count = $4,
+                    locked_until = NULL, locked_by = NULL, updated_at = now()
+                WHERE id = $1 AND tenant_id = $2
+                  AND status = 'processing' AND locked_by = $3`,
+              [job.id, id, job.leaseOwner, job.attempt_count],
+            );
+            notReopenedCount++;
+            continue;
+          }
+
+          const queued = await registry.query(
+            `UPDATE public.platform_communication_dispatch_queue
+                SET status = 'pending', attempt_count = 0,
+                    capacity_attempt_count = capacity_attempt_count + 1,
+                    available_at = now(), locked_until = NULL, locked_by = NULL,
+                    provider_account_id = NULL, provider_inventory_reserved_units = 0,
+                    provider_inventory_reservation_key = NULL,
+                    last_error_code = NULL, completed_at = NULL, updated_at = now()
+              WHERE id = $1 AND tenant_id = $2
+                AND status = 'processing' AND locked_by = $3
+              RETURNING id, updated_at`,
+            [job.id, id, job.leaseOwner],
+          );
+          if (!queued.rowCount) {
+            // Tenant intent is reopened, but the central lease was changed or
+            // lost. Leave recovery to the Worker; never create a second job.
+            console.warn('Transient communication retry lost its central lease after reopening Tenant Outbox.', {
+              tenantId: id, communicationId: job.communication_id,
+            });
+            continue;
+          }
+          requeuedCount++;
+          channelCounts[job.channel] = (channelCounts[job.channel] ?? 0) + 1;
+          requeuedSummaryEvents.push({
+            queueId: job.id,
+            communicationId: job.communication_id,
+            channel: job.channel,
+            periodStart: new Date(job.created_at).toISOString().slice(0, 7) + '-01',
+            updatedAt: queued.rows[0].updated_at as Date,
+          });
+        } catch (error) {
+          // Keep the lease for expiry recovery. The Worker will resolve the
+          // actual Tenant state before any provider dispatch can occur.
+          console.warn('Transient communication retry deferred to lease recovery.', {
+            tenantId: id, communicationId: job.communication_id,
+            error: error instanceof Error ? error.message : 'unknown error',
+          });
+        }
       }
 
       await registry.query(
         `INSERT INTO public.platform_audit_log
            (actor_type, actor_email, action, tenant_id, metadata)
          VALUES ('super_admin', 'super_admin', 'communication_queue_transient_retry', $1, $2::jsonb)`,
-        [id, JSON.stringify({ requeued_count: requeuedCount, channel_counts: channelCounts, max_batch_size: 100 })],
-      );
-      await registry.query('COMMIT');
+        [id, JSON.stringify({
+          requeued_count: requeuedCount, not_reopened_count: notReopenedCount,
+          claimed_count: claimedJobs.length, channel_counts: channelCounts, max_batch_size: 100,
+        })],
+      ).catch((error) => console.warn('Communication retry audit summary could not be written.', error instanceof Error ? error.message : 'unknown error'));
+
       if (requeuedCount > 0) {
         const { dispatchCommunicationOutboxAfterCommit, recordPlatformCommunicationSummaryEvent, runCommunicationWorker } = await import('../communicationQueue');
         for (const event of requeuedSummaryEvents) {
@@ -1972,11 +2760,15 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
           console.warn('Manual communication retry Worker nudge failed; scheduled Worker will recover.', error instanceof Error ? error.message : 'unknown error');
         });
       }
-      return { requeued_count: requeuedCount, channel_counts: channelCounts, max_batch_size: 100 };
+      return {
+        requeued_count: requeuedCount, not_reopened_count: notReopenedCount,
+        deferred_count: Math.max(0, claimedJobs.length - requeuedCount - notReopenedCount),
+        channel_counts: channelCounts, max_batch_size: 100,
+      };
     } catch (error) {
-      await registry.query('ROLLBACK').catch(() => {});
-      if ((error as { code?: string }).code === '42P01') {
-        throw new HttpError(503, 'communication_queue_not_migrated');
+      if (registryTransactionOpen) {
+        await registry.query('ROLLBACK').catch(() => {});
+        registryTransactionOpen = false;
       }
       throw error;
     } finally {
@@ -2035,7 +2827,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
 
   app.post('/businesses', async (req, reply) => {
     const input = CreateBusiness.parse(req.body);
-    if (!env.SUPERADMIN_DATABASE_URL || !env.DATABASE_ADMIN_URL || !env.PUBLIC_BASE_URL) {
+    if (!env.SUPERADMIN_DATABASE_URL || !env.PUBLIC_BASE_URL) {
       throw new HttpError(503, 'provisioning_not_configured');
     }
 
@@ -2047,14 +2839,56 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     let tenantAdmin: pg.Client | undefined;
     let tenantId: string | undefined;
     let databaseName: string | undefined;
+    let targetId: string | undefined;
+    let operationId: string | undefined;
+    let storageMode: 'shared' | 'dedicated' | undefined;
+    let storageServerId: string | undefined;
 
     try {
-      // Both connections can race PostgreSQL's wake-up after a quiet period.
       registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, clientOptions);
-      databaseAdmin = await connectClientWithRetry(env.DATABASE_ADMIN_URL, clientOptions);
 
-      // Create the registry row as suspended atomically so no request can
-      // resolve a partially provisioned storefront between these statements.
+      // An explicit per-business choice wins. Otherwise use the persisted platform
+      // policy. Before Registry migration 044 exists, preserve legacy primary/Dedicated.
+      let choice: { mode: 'shared' | 'dedicated'; serverId: string; targetId?: string };
+      if (input.storage_mode && input.storage_server_id) {
+        choice = { mode: input.storage_mode, serverId: input.storage_server_id };
+      } else {
+        try {
+          const policy = await registry.query(
+            'SELECT default_mode, default_server_id, default_shared_target_id FROM app.storage_default_policy WHERE policy_id = 1',
+          );
+          if (!policy.rows[0]) throw new HttpError(409, 'storage_default_policy_not_configured');
+          choice = policy.rows[0].default_mode === 'shared'
+            ? {
+                mode: 'shared',
+                serverId: policy.rows[0].default_server_id,
+                targetId: policy.rows[0].default_shared_target_id,
+              }
+            : {
+                mode: 'dedicated',
+                serverId: policy.rows[0].default_server_id,
+              };
+        } catch (error) {
+          const code = (error as { code?: string }).code;
+          if (code === '42P01' || code === '3F000') {
+            choice = { mode: 'dedicated', serverId: 'primary' };
+          } else {
+            throw error;
+          }
+        }
+      }
+      const storagePlan = await planProvisioningStorage(registry, choice);
+      storageMode = storagePlan.mode;
+      storageServerId = storagePlan.serverId;
+      databaseName = storagePlan.mode === 'shared'
+        ? storagePlan.databaseName
+        : undefined;
+
+      databaseAdmin = await connectClientWithRetry(
+        adminServerConnectionString(storageServerId, process.env),
+        clientOptions,
+      );
+
       await registry.query('BEGIN');
       try {
         const created = await registry.query(
@@ -2071,7 +2905,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
               },
               opening_hours: {
                 days: { sun: [], mon: [], tue: [], wed: [], thu: [], fri: [], sat: [] },
-              out_of_hours_banner: { enabled: false, message: '' },
+                out_of_hours_banner: { enabled: false, message: '' },
               },
             }),
           ],
@@ -2088,20 +2922,76 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         throw err;
       }
 
-      // Database identifiers are generated from the server-created UUID, never user input.
-      databaseName = `biz_${tenantId.replace(/-/g, '').slice(0, 24)}`;
-      await databaseAdmin.query(`CREATE DATABASE ${quoteIdentifier(databaseName)}`);
-      await databaseAdmin.query(`GRANT CONNECT ON DATABASE ${quoteIdentifier(databaseName)} TO app_runtime, app_superadmin`);
+      if (storagePlan.mode === 'dedicated') {
+        databaseName = `biz_${tenantId!.replace(/-/g, '').slice(0, 24)}`;
+        const migrationFiles = readdirSync(join(process.cwd(), 'migrations'))
+          .filter((file) => /^tenant-\d{3}[-_][a-z0-9_-]+\.sql$/i.test(file))
+          .sort();
+        const schemaVersion = migrationFiles[migrationFiles.length - 1] ?? 'tenant-schema.sql';
+        const target = await registry.query(
+          `INSERT INTO app.storage_targets
+             (server_id, database_name, storage_mode, lifecycle_state, schema_version)
+           VALUES ($1, $2, 'dedicated', 'provisioning', $3)
+           RETURNING target_id`,
+          [storageServerId, databaseName, schemaVersion],
+        );
+        targetId = target.rows[0].target_id;
+      } else {
+        targetId = storagePlan.targetId;
+      }
+
+      const schemaVersion = storagePlan.mode === 'shared'
+        ? storagePlan.schemaVersion
+        : (await registry.query('SELECT schema_version FROM app.storage_targets WHERE target_id = $1', [targetId])).rows[0]?.schema_version;
+      if (!schemaVersion) throw new Error('storage_target_schema_version_missing');
+
+      const operation = await registry.query(
+        `INSERT INTO app.storage_operations
+           (operation_type, tenant_id, idempotency_key, target_snapshot, status, requested_by, started_at)
+         VALUES ('provision', $1, $2, $3::jsonb, 'running', 'super_admin', now())
+         RETURNING operation_id`,
+        [tenantId, randomUUID(), JSON.stringify({
+          environment: process.env.NODE_ENV || 'production',
+          server_id: storageServerId,
+          target_id: targetId,
+          database_name: databaseName,
+          storage_mode: storageMode,
+          schema_version: schemaVersion,
+        })],
+      );
+      operationId = operation.rows[0].operation_id;
+
+      if (storageMode === 'dedicated') {
+        await databaseAdmin.query(`CREATE DATABASE ${quoteIdentifier(databaseName!)}`);
+      }
 
       tenantAdmin = await connectClientWithRetry(
-        databaseUrl(env.DATABASE_ADMIN_URL, databaseName),
+        adminConnectionStringForTarget(storageServerId, databaseName!, process.env),
         clientOptions,
       );
 
-      // Each new database gets the exact same schema as the current application.
-      const schema = readFileSync(join(process.cwd(), 'migrations/tenant-schema.sql'), 'utf8');
-      await tenantAdmin.query(schema);
-      await applyTenantMigrations(tenantAdmin);
+      if (storageMode === 'dedicated') {
+        const schema = readFileSync(join(process.cwd(), 'migrations/tenant-schema.sql'), 'utf8');
+        await tenantAdmin.query(schema);
+        await configureTenantRuntimeRole(tenantAdmin, storageServerId, process.env);
+        await databaseAdmin.query(`GRANT CONNECT ON DATABASE ${quoteIdentifier(databaseName!)} TO app_runtime, app_superadmin`);
+        await applyTenantMigrations(tenantAdmin);
+        await assertTenantRlsSecurity(tenantAdmin, `${storageServerId}/${databaseName}`);
+        const runtimeProbe = await connectClientWithRetry(
+          runtimeConnectionStringForTarget(storageServerId, databaseName!, process.env), clientOptions,
+        );
+        try {
+          await runtimeProbe.query('SELECT 1');
+        } finally {
+          await runtimeProbe.end().catch(() => {});
+        }
+        await registry.query(
+          `UPDATE app.storage_targets
+              SET lifecycle_state = 'ready', readiness_verified_at = now(), updated_at = now()
+            WHERE target_id = $1 AND lifecycle_state = 'provisioning'`,
+          [targetId],
+        );
+      }
 
       const business = await registry.query(
         `SELECT id, slug, name, status, whatsapp_number, phone, email, about_text,
@@ -2110,55 +3000,66 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         [tenantId],
       );
       if (!business.rows[0]) throw new Error('created_business_not_found');
-
       const b = business.rows[0];
+
       await tenantAdmin.query(
         `INSERT INTO public.businesses
            (id, slug, name, status, whatsapp_number, phone, email, about_text, locale, timezone, config)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb)`,
-        [b.id, b.slug, b.name, b.status, b.whatsapp_number, phoneNumber, input.email || null,
+        [b.id, b.slug, b.name, 'suspended', b.whatsapp_number, phoneNumber, input.email || null,
          b.about_text, b.locale, b.timezone, JSON.stringify(b.config)],
       );
-
-      // tenant-schema and migration 013 run before the tenant business row exists,
-      // so their initial backfill cannot create this tenant's Push defaults.
-      // Create them only after the tenant row is present; do not rely on a later
-      // seller settings page request to initialize public customer Push config.
       await tenantAdmin.query(
         'INSERT INTO public.push_settings (tenant_id) VALUES ($1) ON CONFLICT (tenant_id) DO NOTHING',
         [tenantId],
       );
 
-      // The registry DB resolves public slugs and seller tokens; only business data
-      // and day-to-day operations live in the dedicated business database.
       const managementToken = createManagementToken();
-      await registry.query(
-        "INSERT INTO public.access_tokens (tenant_id, token_hash, encrypted_token, label) VALUES ($1, $2, $3, 'permanent seller link')",
-        [tenantId, managementToken.tokenHash, managementToken.encryptedToken],
-      );
-      await registry.query(
-        'INSERT INTO app.tenant_databases (tenant_id, database_name) VALUES ($1, $2)',
-        [tenantId, databaseName],
-      );
-
-      // Publish only after the dedicated DB and registry mapping are ready.
       await tenantAdmin.query('UPDATE public.businesses SET status = $2 WHERE id = $1', [tenantId, 'active']);
-      await registry.query('UPDATE public.businesses SET status = $2 WHERE id = $1', [tenantId, 'active']);
+
+      await registry.query('BEGIN');
+      try {
+        await assertProvisioningTargetReady(registry, {
+          serverId: storageServerId!,
+          targetId: targetId!,
+          databaseName: databaseName!,
+          mode: storageMode!,
+          schemaVersion,
+        });
+        await registry.query(
+          "INSERT INTO public.access_tokens (tenant_id, token_hash, encrypted_token, label) VALUES ($1, $2, $3, 'permanent seller link')",
+          [tenantId, managementToken.tokenHash, managementToken.encryptedToken],
+        );
+        await registry.query(
+          `UPDATE app.storage_operations SET status = 'succeeded', completed_at = now()
+            WHERE operation_id = $1 AND status = 'running'`,
+          [operationId],
+        );
+        await registry.query(
+          `INSERT INTO app.tenant_storage_assignments
+             (tenant_id, target_id, storage_mode, assigned_by, last_operation_id)
+           VALUES ($1, $2, $3, 'super_admin', $4)`,
+          [tenantId, targetId, storageMode, operationId],
+        );
+        await registry.query('UPDATE public.businesses SET status = $2 WHERE id = $1', [tenantId, 'active']);
+        await registry.query('COMMIT');
+      } catch (error) {
+        await registry.query('ROLLBACK').catch(() => {});
+        throw error;
+      }
 
       return reply.code(201).send({
         id: tenantId,
         name: b.name,
         slug: b.slug,
         database: databaseName,
+        storage_mode: storageMode,
+        storage_server_id: storageServerId,
         public_url: `${env.PUBLIC_BASE_URL.replace(/\/+$/, '')}/biz/${b.slug}`,
         management_url: `${env.PUBLIC_BASE_URL.replace(/\/+$/, '')}/manage/${managementToken.token}`,
         status: 'active',
       });
     } catch (err) {
-      // Provisioning uses compensating cleanup across two databases, so a
-      // failure cannot be globally atomic. Never hide a failed compensation:
-      // keep the registry business suspended and mapped so an operator can
-      // safely retry deletion instead of leaving an invisible orphan database.
       if (tenantAdmin) {
         await tenantAdmin.end().catch((cleanupErr) => {
           req.log.error({ err: cleanupErr, tenantId }, 'tenant connection close failed during provisioning rollback');
@@ -2167,45 +3068,46 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       }
 
       let cleanupFailed = false;
-      if (databaseName && databaseAdmin) {
+      if (storageMode === 'dedicated' && databaseName && databaseAdmin) {
         try {
-          // Try even when CREATE DATABASE returned an ambiguous network error:
-          // the generated name belongs only to the UUID created in this request.
           await databaseAdmin.query(`DROP DATABASE IF EXISTS ${quoteIdentifier(databaseName)} WITH (FORCE)`);
         } catch (cleanupErr) {
           cleanupFailed = true;
-          req.log.error({ err: cleanupErr, tenantId, databaseName }, 'tenant database cleanup failed; preserving suspended registry record');
+          req.log.error({ err: cleanupErr, tenantId, databaseName, storageServerId }, 'Dedicated tenant database cleanup failed');
+        }
+      } else if (storageMode === 'shared' && databaseName && tenantId && databaseAdmin) {
+        let sharedCleanup: pg.Client | undefined;
+        try {
+          sharedCleanup = await connectClientWithRetry(
+            adminConnectionStringForTarget(storageServerId!, databaseName, process.env),
+            clientOptions,
+          );
+          await sharedCleanup.query('DELETE FROM public.businesses WHERE id = $1', [tenantId]);
+        } catch (cleanupErr) {
+          cleanupFailed = true;
+          req.log.error({ err: cleanupErr, tenantId, databaseName, storageServerId }, 'Shared tenant row cleanup failed');
+        } finally {
+          if (sharedCleanup) await sharedCleanup.end().catch(() => {});
         }
       }
 
       if (tenantId && registry) {
-        if (cleanupFailed && databaseName) {
-          try {
-            await registry.query(
-              'INSERT INTO app.tenant_databases (tenant_id, database_name) VALUES ($1, $2) ON CONFLICT (tenant_id) DO UPDATE SET database_name = EXCLUDED.database_name',
-              [tenantId, databaseName],
-            );
-            await registry.query("UPDATE public.businesses SET status = 'suspended' WHERE id = $1", [tenantId]);
-          } catch (cleanupErr) {
-            req.log.error({ err: cleanupErr, tenantId, databaseName }, 'could not preserve failed provisioning record for operator recovery');
-          }
+        if (operationId) {
+          await registry.query(
+            `UPDATE app.storage_operations SET status = 'failed', last_error = $2, completed_at = now()
+              WHERE operation_id = $1 AND status <> 'succeeded'`,
+            [operationId, err instanceof Error ? err.message.slice(0, 3900) : 'provisioning_failed'],
+          ).catch((recordErr) => req.log.error({ err: recordErr, operationId }, 'could not record failed storage operation'));
+        }
+        if (cleanupFailed) {
+          await registry.query("UPDATE public.businesses SET status = 'suspended' WHERE id = $1", [tenantId]).catch(() => {});
         } else {
-          try {
-            await registry.query('DELETE FROM public.businesses WHERE id = $1', [tenantId]);
-          } catch (cleanupErr) {
+          await registry.query('DELETE FROM public.businesses WHERE id = $1', [tenantId]).catch((cleanupErr) => {
             cleanupFailed = true;
-            req.log.error({ err: cleanupErr, tenantId }, 'registry cleanup failed during provisioning rollback');
-            if (databaseName) {
-              await registry.query(
-                'INSERT INTO app.tenant_databases (tenant_id, database_name) VALUES ($1, $2) ON CONFLICT (tenant_id) DO UPDATE SET database_name = EXCLUDED.database_name',
-                [tenantId, databaseName],
-              ).catch((preserveErr) => {
-                req.log.error({ err: preserveErr, tenantId, databaseName }, 'could not preserve tenant database mapping for recovery');
-              });
-            }
-            await registry.query("UPDATE public.businesses SET status = 'suspended' WHERE id = $1", [tenantId]).catch((preserveErr) => {
-              req.log.error({ err: preserveErr, tenantId }, 'could not suspend partially provisioned business');
-            });
+            req.log.error({ err: cleanupErr, tenantId }, 'Registry business cleanup failed');
+          });
+          if (cleanupFailed) {
+            await registry.query("UPDATE public.businesses SET status = 'suspended' WHERE id = $1", [tenantId]).catch(() => {});
           }
         }
       }
@@ -2214,11 +3116,9 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         throw new HttpError(500, 'business_provisioning_cleanup_pending',
           'Business setup failed and automatic cleanup could not be completed. The business was kept suspended for safe recovery.');
       }
-      if ((err as { code?: string }).code === '23505') {
-        throw new HttpError(409, 'slug_already_exists');
-      }
+      if ((err as { code?: string }).code === '23505') throw new HttpError(409, 'slug_already_exists');
       if (err instanceof HttpError) throw err;
-      req.log.error({ err }, 'business provisioning failed');
+      req.log.error({ err, tenantId, storageMode, storageServerId }, 'business provisioning failed');
       throw new HttpError(500, 'business_provisioning_failed');
     } finally {
       if (tenantAdmin) await tenantAdmin.end().catch(() => {});
@@ -2226,7 +3126,6 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       if (registry) await registry.end().catch(() => {});
     }
   });
-
 
   app.get('/businesses', async (req) => {
     if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
@@ -2236,6 +3135,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, options);
       const result = await registry.query(
         `SELECT b.id, b.name, b.slug, b.status, b.email, b.phone, b.created_at,
+                COALESCE(tsa.storage_mode, 'dedicated') AS storage_mode,
+                COALESCE(st.server_id, 'primary') AS storage_server_id,
                 s.status AS subscription_status, s.plan_code, s.trial_ends_at, s.current_period_ends_at,
                 u.email AS owner_email, u.phone AS owner_phone,
                 (u.email_verified_at IS NOT NULL) AS owner_email_verified,
@@ -2244,7 +3145,9 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
                 COALESCE(json_agg(json_build_object('domain', d.domain, 'is_verified', d.is_verified, 'is_primary', d.is_primary)
                   ORDER BY d.is_primary DESC, d.domain) FILTER (WHERE d.id IS NOT NULL), '[]'::json) AS domains
            FROM public.businesses b
-           JOIN app.tenant_databases td ON td.tenant_id = b.id
+           LEFT JOIN app.tenant_databases td ON td.tenant_id = b.id
+           LEFT JOIN app.tenant_storage_assignments tsa ON tsa.tenant_id = b.id
+           LEFT JOIN app.storage_targets st ON st.target_id = tsa.target_id
            LEFT JOIN public.business_domains d ON d.tenant_id = b.id
            LEFT JOIN public.platform_subscriptions s ON s.tenant_id = b.id
            LEFT JOIN public.platform_business_owners bo ON bo.tenant_id = b.id
@@ -2268,7 +3171,8 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
               LIMIT 1
            ) candidate_owner ON bo.user_id IS NULL
            LEFT JOIN public.platform_users u ON u.id = COALESCE(bo.user_id, candidate_owner.id)
-          GROUP BY b.id, s.status, s.plan_code, s.trial_ends_at, s.current_period_ends_at, u.email, u.phone, u.email_verified_at
+          WHERE td.tenant_id IS NOT NULL OR tsa.tenant_id IS NOT NULL
+          GROUP BY b.id, tsa.storage_mode, st.server_id, s.status, s.plan_code, s.trial_ends_at, s.current_period_ends_at, u.email, u.phone, u.email_verified_at
           ORDER BY b.created_at DESC`,
       );
       return { businesses: result.rows };
@@ -2371,9 +3275,19 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     try {
       const result = await registry.query(`
         SELECT
-          (SELECT count(*)::int FROM public.businesses b JOIN app.tenant_databases td ON td.tenant_id = b.id) AS total_businesses,
-          (SELECT count(*)::int FROM public.businesses b JOIN app.tenant_databases td ON td.tenant_id = b.id WHERE b.status = 'active') AS active_businesses,
-          (SELECT count(*)::int FROM public.businesses b JOIN app.tenant_databases td ON td.tenant_id = b.id WHERE b.status = 'suspended') AS suspended_businesses,
+          (SELECT count(*)::int FROM public.businesses b
+            WHERE EXISTS (SELECT 1 FROM app.tenant_databases td WHERE td.tenant_id = b.id)
+               OR EXISTS (SELECT 1 FROM app.tenant_storage_assignments tsa WHERE tsa.tenant_id = b.id)) AS total_businesses,
+          (SELECT count(*)::int FROM public.businesses b
+            WHERE b.status = 'active' AND (
+              EXISTS (SELECT 1 FROM app.tenant_databases td WHERE td.tenant_id = b.id)
+              OR EXISTS (SELECT 1 FROM app.tenant_storage_assignments tsa WHERE tsa.tenant_id = b.id)
+            )) AS active_businesses,
+          (SELECT count(*)::int FROM public.businesses b
+            WHERE b.status = 'suspended' AND (
+              EXISTS (SELECT 1 FROM app.tenant_databases td WHERE td.tenant_id = b.id)
+              OR EXISTS (SELECT 1 FROM app.tenant_storage_assignments tsa WHERE tsa.tenant_id = b.id)
+            )) AS suspended_businesses,
           (SELECT count(*)::int FROM public.platform_subscriptions WHERE status = 'trialing' AND trial_ends_at > now()) AS trialing_subscriptions,
           (SELECT count(*)::int FROM public.platform_subscriptions WHERE status = 'active') AS paid_subscriptions,
           (SELECT count(*)::int FROM public.business_deletion_requests WHERE status = 'pending') AS pending_deletion_requests
@@ -2384,29 +3298,333 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     }
   });
 
+  app.get('/business-sync-recovery', async () => {
+    if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
+    const registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, {
+      ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
+    });
+    try {
+      const [operations, storageMappings] = await Promise.all([
+        registry.query(
+          `SELECT o.id, o.tenant_id, b.name AS business_name, b.slug,
+                  o.operation_type, o.resource_key, o.status, o.attempts,
+                  o.last_error_code, o.requested_by, o.created_at, o.updated_at,
+                  CASE
+                    WHEN o.operation_type = 'business_status' THEN o.desired_state->>'status'
+                    WHEN o.operation_type = 'business_domain' THEN o.desired_state->>'action'
+                    ELSE 'profile'
+                  END AS desired_action
+             FROM app.v_business_sync_recovery o
+             LEFT JOIN public.businesses b ON b.id = o.tenant_id
+            ORDER BY o.created_at ASC
+            LIMIT 100`,
+        ),
+        registry.query(
+          `SELECT tenant_id, slug, business_status, database_name,
+                  expected_database_name, mapping_status, server_id, target_id,
+                  storage_mode, target_state, server_enabled, mapping_source
+             FROM app.v_tenant_storage_recovery
+            WHERE mapping_status <> 'mapped'
+            ORDER BY slug NULLS LAST, tenant_id
+            LIMIT 100`,
+        ),
+      ]);
+      return {
+        operations: operations.rows,
+        storage_mappings: storageMappings.rows,
+      };
+    } finally {
+      await registry.end().catch(() => {});
+    }
+  });
+
+  app.post('/business-sync-recovery/:id/retry', async (req) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
+    if (!env.SUPERADMIN_DATABASE_URL) {
+      throw new HttpError(503, 'provisioning_not_configured');
+    }
+    const options = { ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined };
+    let registry: pg.Client | undefined;
+    let tenant: pg.Client | undefined;
+    let lease: Awaited<ReturnType<typeof claimBusinessSyncOperation>> | undefined;
+    let operationType: string | undefined;
+    try {
+      registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, options);
+      lease = await claimBusinessSyncOperation(registry, id);
+      if (!lease) throw new HttpError(409, 'business_sync_operation_not_recoverable');
+
+      const operationResult = await registry.query(
+        'SELECT tenant_id, operation_type, resource_key, desired_state FROM app.business_sync_operations WHERE id = $1 AND status = $2 AND lease_owner = $3',
+        [id, 'running', lease.leaseOwner],
+      );
+      const operation = operationResult.rows[0] as {
+        tenant_id: string;
+        operation_type: string;
+        resource_key: string;
+        desired_state: Record<string, unknown>;
+      } | undefined;
+      if (!operation) throw new Error('business_sync_operation_claim_disappeared');
+      operationType = operation.operation_type;
+
+      const tenantId = operation.tenant_id;
+      tenant = await connectClientWithRetry(await getTenantAdminConnectionString(registry, tenantId), options);
+      const desired = operation.desired_state ?? {};
+
+      if (operation.operation_type === 'business_status') {
+        const status = z.enum(['active', 'suspended', 'archived']).parse(desired.status);
+        if (status !== 'active') {
+          const disabled = await registry.query(
+            'UPDATE public.businesses SET status = $2 WHERE id = $1 RETURNING id',
+            [tenantId, status],
+          );
+          if (disabled.rowCount !== 1) throw new Error('registry_business_status_row_missing');
+        }
+
+        const tenantUpdated = await tenant.query(
+          'UPDATE public.businesses SET status = $2 WHERE id = $1 RETURNING id',
+          [tenantId, status],
+        );
+        if (tenantUpdated.rowCount !== 1) throw new Error('tenant_business_status_row_missing');
+
+        await registry.query('BEGIN');
+        try {
+          if (status === 'active') {
+            const activated = await registry.query(
+              'UPDATE public.businesses SET status = $2 WHERE id = $1 RETURNING id',
+              [tenantId, status],
+            );
+            if (activated.rowCount !== 1) throw new Error('registry_business_status_row_missing');
+          }
+          await registry.query(
+            `INSERT INTO public.platform_audit_log
+              (actor_type, actor_email, action, tenant_id, metadata)
+             VALUES ('super_admin', 'super_admin', 'business_status_changed', $1, $2::jsonb)`,
+            [tenantId, JSON.stringify({ status, reason: typeof desired.reason === 'string' ? desired.reason : null, recovered_operation_id: id })],
+          );
+          await completeBusinessSyncOperation(registry, lease);
+          await registry.query('COMMIT');
+        } catch (error) {
+          await registry.query('ROLLBACK').catch(() => {});
+          throw error;
+        }
+      } else if (operation.operation_type === 'business_profile') {
+        const profile = z.object({
+          name: z.string().min(2).max(120),
+          phone: z.string().nullable(),
+          whatsapp_number: z.string().nullable(),
+          email: z.string().nullable(),
+          about_text: z.string().nullable(),
+          config: z.record(z.string(), z.unknown()),
+        }).strict().parse(desired);
+
+        const tenantUpdated = await tenant.query(
+          `UPDATE public.businesses
+              SET name = $2, phone = $3, whatsapp_number = $4,
+                  email = $5, about_text = $6, config = $7::jsonb
+            WHERE id = $1
+            RETURNING id`,
+          [tenantId, profile.name, profile.phone, profile.whatsapp_number,
+            profile.email, profile.about_text, JSON.stringify(profile.config)],
+        );
+        if (tenantUpdated.rowCount !== 1) throw new Error('tenant_business_profile_row_missing');
+
+        await registry.query('BEGIN');
+        try {
+          const mirrored = await registry.query(
+            `UPDATE public.businesses
+                SET name = $2, phone = $3, whatsapp_number = $4,
+                    email = $5, about_text = $6, config = $7::jsonb
+              WHERE id = $1
+              RETURNING id`,
+            [tenantId, profile.name, profile.phone, profile.whatsapp_number,
+              profile.email, profile.about_text, JSON.stringify(profile.config)],
+          );
+          if (mirrored.rowCount !== 1) throw new Error('registry_business_profile_row_missing');
+          await completeBusinessSyncOperation(registry, lease);
+          await registry.query('COMMIT');
+        } catch (error) {
+          await registry.query('ROLLBACK').catch(() => {});
+          throw error;
+        }
+      } else if (operation.operation_type === 'business_domain') {
+        const domainState = z.object({
+          action: z.enum(['upsert', 'verify', 'delete']),
+          domain: z.string().min(4).max(253),
+          is_verified: z.boolean().optional(),
+          is_primary: z.boolean().optional(),
+        }).strict().parse(desired);
+        const domain = requireDomain(domainState.domain);
+
+        if (domainState.action === 'upsert') {
+          const registryWrite = await registry.query(
+            `INSERT INTO public.business_domains (tenant_id, domain, is_verified, is_primary)
+             VALUES ($1, $2, $3, $4)
+             ON CONFLICT (domain) DO UPDATE
+               SET is_verified = EXCLUDED.is_verified,
+                   is_primary = EXCLUDED.is_primary
+             WHERE public.business_domains.tenant_id = EXCLUDED.tenant_id
+             RETURNING domain`,
+            [tenantId, domain, Boolean(domainState.is_verified), Boolean(domainState.is_primary)],
+          );
+          if (registryWrite.rowCount !== 1) throw Object.assign(new Error('domain_already_registered'), { code: '23505' });
+          const tenantWrite = await tenant.query(
+            `INSERT INTO public.business_domains (tenant_id, domain, is_verified, is_primary)
+             VALUES ($1, $2, $3, $4)
+             ON CONFLICT (domain) DO UPDATE
+               SET is_verified = EXCLUDED.is_verified,
+                   is_primary = EXCLUDED.is_primary
+             WHERE public.business_domains.tenant_id = EXCLUDED.tenant_id
+             RETURNING domain`,
+            [tenantId, domain, Boolean(domainState.is_verified), Boolean(domainState.is_primary)],
+          );
+          if (tenantWrite.rowCount !== 1) throw Object.assign(new Error('domain_already_registered'), { code: '23505' });
+        } else if (domainState.action === 'verify') {
+          const tenantWrite = await tenant.query(
+            `INSERT INTO public.business_domains (tenant_id, domain, is_verified, is_primary)
+             VALUES ($1, $2, true, $3)
+             ON CONFLICT (domain) DO UPDATE
+               SET is_verified = true,
+                   is_primary = EXCLUDED.is_primary
+             WHERE public.business_domains.tenant_id = EXCLUDED.tenant_id
+             RETURNING domain`,
+            [tenantId, domain, Boolean(domainState.is_primary)],
+          );
+          if (tenantWrite.rowCount !== 1) throw Object.assign(new Error('domain_already_registered'), { code: '23505' });
+          const registryWrite = await registry.query(
+            'UPDATE public.business_domains SET is_verified = true WHERE tenant_id = $1 AND domain = $2 RETURNING domain',
+            [tenantId, domain],
+          );
+          if (registryWrite.rowCount !== 1) throw new Error('registry_domain_row_missing_during_verification');
+        } else {
+          await registry.query(
+            'DELETE FROM public.business_domains WHERE tenant_id = $1 AND domain = $2',
+            [tenantId, domain],
+          );
+          await tenant.query(
+            'DELETE FROM public.business_domains WHERE tenant_id = $1 AND domain = $2',
+            [tenantId, domain],
+          );
+        }
+        await completeBusinessSyncOperation(registry, lease);
+      } else {
+        throw new Error('unsupported_business_sync_operation_type');
+      }
+
+      return { id, status: 'completed' };
+    } catch (error) {
+      if (lease && registry) {
+        if ((error as { code?: string }).code === '23505' && operationType === 'business_domain') {
+          await cancelBusinessSyncOperation(registry, lease, 'DOMAIN_ALREADY_REGISTERED').catch((markError) => {
+            req.log.error({ err: markError, operationId: id }, 'business sync conflict cancellation failed');
+          });
+          throw new HttpError(409, 'domain_already_registered');
+        }
+        await failBusinessSyncOperation(registry, lease, error).catch((markError) => {
+          req.log.error({ err: markError, operationId: id }, 'business sync recovery failure marker could not be updated');
+        });
+        req.log.error({ err: error, operationId: id }, 'business sync recovery retry failed');
+        throw new HttpError(503, 'business_sync_pending_recovery');
+      }
+      if (error instanceof HttpError) throw error;
+      throw error;
+    } finally {
+      if (tenant) await tenant.end().catch(() => {});
+      if (registry) await registry.end().catch(() => {});
+    }
+  });
+
   app.patch('/businesses/:id/status', async (req) => {
     const tenantId = String((req.params as { id: string }).id);
     if (!/^[0-9a-f-]{36}$/i.test(tenantId)) throw new HttpError(404, 'business_not_found');
     const input = BusinessStatusInput.parse(req.body);
-    if (!env.SUPERADMIN_DATABASE_URL || !env.DATABASE_ADMIN_URL) throw new HttpError(503, 'provisioning_not_configured');
+    if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
     const options = { ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined };
     let registry: pg.Client | undefined;
     let tenant: pg.Client | undefined;
+    let lease: Awaited<ReturnType<typeof startBusinessSyncOperation>> | undefined;
     try {
       registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, options);
-      const databaseName = await getTenantDatabase(registry, tenantId);
-      const updated = await registry.query(
-        'UPDATE public.businesses SET status = $2 WHERE id = $1 RETURNING id, name, slug, status',
+      const business = await registry.query(
+        'SELECT id, name, slug, status FROM public.businesses WHERE id = $1',
+        [tenantId],
+      );
+      if (!business.rows[0]) throw new HttpError(404, 'business_not_found');
+
+      try {
+        lease = await startBusinessSyncOperation(registry, {
+          tenantId,
+          operationType: 'business_status',
+          resourceKey: 'business.status',
+          desiredState: { status: input.status, reason: input.reason ?? null },
+          requestedBy: 'super_admin',
+        });
+      } catch (error) {
+        if ((error as { code?: string }).code === '23505') {
+          throw new HttpError(409, 'business_sync_recovery_required',
+            'An earlier status synchronization for this business still needs recovery.');
+        }
+        throw error;
+      }
+
+      tenant = await connectClientWithRetry(await getTenantAdminConnectionString(registry, tenantId), options);
+
+      let updated = business.rows[0];
+      if (input.status !== 'active') {
+        // Disable central routing first. If the tenant update fails, the business
+        // stays inaccessible and the durable operation remains recoverable.
+        await registry.query('BEGIN');
+        try {
+          const result = await registry.query(
+            'UPDATE public.businesses SET status = $2 WHERE id = $1 RETURNING id, name, slug, status',
+            [tenantId, input.status],
+          );
+          if (!result.rows[0]) throw new HttpError(404, 'business_not_found');
+          updated = result.rows[0];
+          await registry.query('COMMIT');
+        } catch (error) {
+          await registry.query('ROLLBACK').catch(() => {});
+          throw error;
+        }
+      }
+
+      const tenantUpdated = await tenant.query(
+        'UPDATE public.businesses SET status = $2 WHERE id = $1 RETURNING id',
         [tenantId, input.status],
       );
-      if (!updated.rows[0]) throw new HttpError(404, 'business_not_found');
-      tenant = await connectClientWithRetry(databaseUrl(env.DATABASE_ADMIN_URL, databaseName), options);
-      await tenant.query('UPDATE public.businesses SET status = $2 WHERE id = $1', [tenantId, input.status]);
-      await registry.query(
-        "INSERT INTO public.platform_audit_log (actor_type, actor_email, action, tenant_id, metadata) VALUES ('super_admin', $2, 'business_status_changed', $1, $3::jsonb)",
-        [tenantId, 'super_admin', JSON.stringify({ status: input.status, reason: input.reason ?? null })],
-      );
-      return updated.rows[0];
+      if (tenantUpdated.rowCount !== 1) throw new Error('tenant_business_status_row_missing');
+
+      await registry.query('BEGIN');
+      try {
+        if (input.status === 'active') {
+          const result = await registry.query(
+            'UPDATE public.businesses SET status = $2 WHERE id = $1 RETURNING id, name, slug, status',
+            [tenantId, input.status],
+          );
+          if (!result.rows[0]) throw new HttpError(404, 'business_not_found');
+          updated = result.rows[0];
+        }
+        await registry.query(
+          "INSERT INTO public.platform_audit_log (actor_type, actor_email, action, tenant_id, metadata) VALUES ('super_admin', 'super_admin', 'business_status_changed', $1, $2::jsonb)",
+          [tenantId, JSON.stringify({ status: input.status, reason: input.reason ?? null, sync_operation_id: lease!.operationId })],
+        );
+        await completeBusinessSyncOperation(registry, lease!);
+        await registry.query('COMMIT');
+      } catch (error) {
+        await registry.query('ROLLBACK').catch(() => {});
+        throw error;
+      }
+      return updated;
+    } catch (error) {
+      if (lease && registry) {
+        await failBusinessSyncOperation(registry, lease, error).catch((markError) => {
+          req.log.error({ err: markError, tenantId, operationId: lease!.operationId }, 'business status sync recovery marker could not be updated');
+        });
+        req.log.error({ err: error, tenantId, operationId: lease.operationId }, 'business status sync requires recovery');
+        throw new HttpError(503, 'business_sync_pending_recovery',
+          'The status change could not be synchronized. The operation was retained for Super Admin recovery.');
+      }
+      if (error instanceof HttpError) throw error;
+      throw error;
     } finally {
       if (tenant) await tenant.end().catch(() => {});
       if (registry) await registry.end().catch(() => {});
@@ -2535,8 +3753,10 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       const business = await registry.query(
         `SELECT b.id, b.name, b.slug
            FROM public.businesses b
-           JOIN app.tenant_databases td ON td.tenant_id = b.id
+           LEFT JOIN app.tenant_databases td ON td.tenant_id = b.id
+           LEFT JOIN app.tenant_storage_assignments tsa ON tsa.tenant_id = b.id
           WHERE b.id = $1
+            AND (td.tenant_id IS NOT NULL OR tsa.tenant_id IS NOT NULL)
           LIMIT 1`,
         [tenantId],
       );
@@ -2577,15 +3797,41 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     try {
       const result = await registry.query(
         `SELECT dr.id, dr.tenant_id, dr.reason, dr.status, dr.requested_at,
+                dr.reviewed_at, dr.review_note, dr.completed_at,
+                dr.backup_verified_at, dr.backup_reference, dr.backup_verified_by,
                 COALESCE(dr.business_name, b.name) AS business_name,
                 COALESCE(dr.business_slug, b.slug) AS business_slug,
                 dr.database_name, COALESCE(u.email, CASE WHEN dr.requested_by_admin THEN 'סופר אדמין' END) AS owner_email,
-                u.phone AS owner_phone
+                u.phone AS owner_phone,
+                dr.storage_operation_id,
+                so.status AS storage_operation_status,
+                so.last_error AS storage_operation_last_error,
+                COALESCE(so.target_snapshot->>'storage_mode', tsa.storage_mode,
+                  CASE WHEN td.tenant_id IS NOT NULL THEN 'dedicated' END) AS storage_mode,
+                COALESCE(so.target_snapshot->>'server_id', st.server_id,
+                  CASE WHEN td.tenant_id IS NOT NULL THEN 'primary' END) AS storage_server_id,
+                COALESCE(ss.display_name, so.target_snapshot->>'server_id', st.server_id,
+                  CASE WHEN td.tenant_id IS NOT NULL THEN 'primary' END) AS storage_server_name,
+                COALESCE(so.target_snapshot->>'database_name', dr.database_name, st.database_name, td.database_name) AS storage_database_name,
+                COALESCE(so.target_snapshot->>'target_id', st.target_id::text) AS storage_target_id,
+                CASE
+                  WHEN jsonb_typeof(so.target_snapshot->'media_manifest') = 'array'
+                    THEN jsonb_array_length(so.target_snapshot->'media_manifest')
+                  WHEN jsonb_typeof(dr.storage_keys) = 'array'
+                    THEN jsonb_array_length(dr.storage_keys)
+                  ELSE 0
+                END AS media_manifest_count
            FROM public.business_deletion_requests dr
            LEFT JOIN public.businesses b ON b.id = dr.tenant_id
            LEFT JOIN public.platform_users u ON u.id = dr.requested_by_user_id
-          WHERE dr.status IN ('pending', 'approved')
-          ORDER BY dr.requested_at ASC`,
+           LEFT JOIN app.storage_operations so ON so.operation_id = dr.storage_operation_id
+           LEFT JOIN app.tenant_storage_assignments tsa ON tsa.tenant_id = dr.tenant_id
+           LEFT JOIN app.storage_targets st ON st.target_id = tsa.target_id
+            LEFT JOIN app.tenant_databases td ON td.tenant_id = dr.tenant_id
+           LEFT JOIN app.storage_servers ss ON ss.server_id = st.server_id
+          ORDER BY CASE WHEN dr.status = 'pending' THEN 0 WHEN dr.status = 'approved' THEN 1 ELSE 2 END,
+                   dr.requested_at DESC
+          LIMIT 100`,
       );
       return { requests: result.rows };
     } finally {
@@ -2631,13 +3877,15 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
   app.post('/deletion-requests/:id/execute', async (req) => {
     const requestId = String((req.params as { id: string }).id);
     if (!/^[0-9a-f-]{36}$/i.test(requestId)) throw new HttpError(404, 'deletion_request_not_found');
-    if (!env.SUPERADMIN_DATABASE_URL || !env.DATABASE_ADMIN_URL) throw new HttpError(503, 'provisioning_not_configured');
+    if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
     const backupInput = ExecuteDeletionInput.parse(req.body);
 
     const options = { ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined };
     let registry: pg.Client | undefined;
     let databaseAdmin: pg.Client | undefined;
     let tenant: pg.Client | undefined;
+    let googleRefreshTokenEncrypted: string | null = null;
+    let storageOperationId: string | undefined;
     let deletionLockAcquired = false;
     try {
       registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, options);
@@ -2650,16 +3898,59 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       }
       deletionLockAcquired = true;
       const selected = await registry.query(
-        `SELECT id, tenant_id, business_name, business_slug, database_name, storage_keys, status
+        `SELECT id, tenant_id, business_name, business_slug, database_name, storage_keys, status, storage_operation_id
            FROM public.business_deletion_requests WHERE id = $1 LIMIT 1`,
         [requestId],
       );
       const request = selected.rows[0];
       if (!request) throw new HttpError(404, 'deletion_request_not_found');
       if (request.status !== 'approved') throw new HttpError(409, 'deletion_request_not_approved');
+      if (!request.tenant_id) {
+        throw new HttpError(409, 'tenant_database_mapping_missing',
+          'לבקשת המחיקה אין מזהה עסק תקין; המחיקה נעצרה.');
+      }
+
+      const idempotencyKey = `business-delete:${requestId}`;
+      const priorOperation = await registry.query(
+        `SELECT operation_id, operation_type, tenant_id, target_snapshot, status
+           FROM app.storage_operations
+          WHERE idempotency_key = $1 OR operation_id = $2
+          LIMIT 1 FOR UPDATE`,
+        [idempotencyKey, request.storage_operation_id ?? null],
+      );
+      const priorDeletion = priorOperation.rows[0];
+      if (priorDeletion &&
+          (priorDeletion.operation_type !== 'delete' || priorDeletion.tenant_id !== request.tenant_id)) {
+        throw new HttpError(409, 'storage_deletion_operation_mismatch');
+      }
+      const retrySnapshot = priorDeletion?.target_snapshot as Record<string, unknown> | undefined;
+      const placement = await getTenantStoragePlacement(registry, request.tenant_id, retrySnapshot);
+      const databaseName = placement.databaseName;
+      if (request.database_name && request.database_name !== databaseName) {
+        throw new HttpError(409, 'tenant_storage_mapping_changed',
+          'מיקום האחסון השתנה מאז פתיחת בקשת המחיקה. יש לבדוק את הבקשה מחדש לפני המשך.');
+      }
+      const expectedDatabaseName = 'biz_' + String(request.tenant_id).replace(/-/g, '').slice(0, 24);
+      const validDatabaseName = placement.mode === 'dedicated'
+        ? databaseName === expectedDatabaseName && /^biz_[a-f0-9]{24}$/.test(databaseName)
+        : /^btime_shared(?:_[a-z0-9]+)*$/.test(databaseName);
+      if (!validDatabaseName) {
+        throw new HttpError(409, 'tenant_storage_mapping_mismatch',
+          'מיפוי האחסון אינו תואם לעסק; המחיקה נעצרה לפני גישה למסד או לשירות חיצוני.');
+      }
+      databaseAdmin = await connectClientWithRetry(
+        adminServerConnectionString(placement.serverId, process.env), options,
+      );
+      const rawStorageKeys = Array.isArray(request.storage_keys) ? request.storage_keys as unknown[] : [];
+      if (rawStorageKeys.some((key) => typeof key !== 'string')) {
+        throw new HttpError(409, 'business_media_manifest_invalid',
+          'מחיקת העסק נעצרה: רשימת המדיה השמורה אינה תקינה.');
+      }
+      let storageKeys = rawStorageKeys as string[];
+      assertTenantStorageManifest(request.tenant_id, storageKeys);
 
       // Destructive deletion is blocked unless an operator explicitly attests that
-      // a Railway backup was created and its restore/readability was verified.
+      // a backup for the assigned storage target was created and its restore/readability was verified.
       const backupRecorded = await registry.query(
         'UPDATE public.business_deletion_requests SET backup_verified_at = now(), backup_reference = $2, backup_verified_by = $3 WHERE id = $1 AND status = \'approved\' RETURNING id',
         [requestId, backupInput.backupReference, 'super_admin'],
@@ -2670,11 +3961,6 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         [JSON.stringify({ deletion_request_id: requestId, backup_reference: backupInput.backupReference })],
       );
 
-      let databaseName = request.database_name as string | null;
-      let storageKeys = Array.isArray(request.storage_keys) ? request.storage_keys as string[] : [];
-      if (!databaseName && request.tenant_id) {
-        databaseName = await getTenantDatabase(registry, request.tenant_id);
-      }
       if (request.tenant_id) {
         // Check before revoking external integrations or touching storage.
         // The central queue cascades on business deletion, so unresolved
@@ -2726,13 +4012,29 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         }
       }
       if (databaseName) {
-        const tenantDatabaseExists = await registry.query(
+        const tenantDatabaseExists = await databaseAdmin!.query(
           'SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1) AS exists',
           [databaseName],
         );
+        if (placement.mode === 'shared' && tenantDatabaseExists.rows[0]?.exists !== true) {
+          throw new HttpError(503, 'shared_target_database_missing',
+            'מסד Shared של העסק אינו זמין. לא בוצעו מחיקת מדיה או נתונים.');
+        }
+        if (placement.mode === 'dedicated' && tenantDatabaseExists.rows[0]?.exists !== true) {
+          const priorDeletionOperation = await registry.query(
+            `SELECT operation_id FROM app.storage_operations
+              WHERE idempotency_key = $1 OR operation_id = $2
+              LIMIT 1`,
+            [idempotencyKey, request.storage_operation_id ?? null],
+          );
+          if (!priorDeletionOperation.rows[0]) {
+            throw new HttpError(409, 'tenant_database_missing_without_snapshot',
+              'מסד Dedicated חסר לפני שנשמר צילום מצב מחיקה בלתי־משתנה. המחיקה נעצרה ונדרשת בדיקה ידנית.');
+          }
+        }
         if (tenantDatabaseExists.rows[0]?.exists === true) {
           const communicationTenant = await connectClientWithRetry(
-            databaseUrl(env.DATABASE_ADMIN_URL, databaseName), options,
+            adminConnectionStringForTarget(placement.serverId, databaseName, process.env), options,
           );
           try {
             const outboxTable = await communicationTenant.query(
@@ -2744,10 +4046,12 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
                         COALESCE(sum(provider_quota_units_reserved), 0)::bigint AS btime_reserved_units,
                         COALESCE(sum(provider_units_reserved), 0)::bigint AS tenant_provider_reserved_units
                    FROM public.communication_outbox
-                  WHERE provider_quota_units_reserved > 0
-                     OR provider_units_reserved > 0
-                     OR provider_status IN ('submitted', 'accepted', 'sent', 'unknown')
-                     OR status IN ('processing', 'ready_for_provider')`,
+                  WHERE tenant_id = $1
+                    AND (provider_quota_units_reserved > 0
+                      OR provider_units_reserved > 0
+                      OR provider_status IN ('submitted', 'accepted', 'sent', 'unknown')
+                      OR status IN ('processing', 'ready_for_provider'))`,
+                [request.tenant_id],
               );
               const tenantReservationCount = Number(tenantReservations.rows[0]?.count ?? 0);
               if (tenantReservationCount > 0) {
@@ -2771,30 +4075,39 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         }
       }
       if (databaseName) {
-        // A failed provisioning rollback may have left a Registry mapping after
-        // successfully dropping the tenant DB. Treat that as an empty tenant,
-        // not as an unconnectable database that blocks recovery forever.
-        const databaseExists = await registry.query(
+        // A Dedicated database may already be absent after a prior deletion
+        // attempt dropped it and failed during Registry finalization. Continue
+        // only when that attempt's immutable operation snapshot already exists;
+        // never invent an empty media manifest after the database is gone.
+        const databaseExists = await databaseAdmin!.query(
           'SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1) AS exists',
           [databaseName],
         );
         if (databaseExists.rows[0]?.exists === true) {
-          tenant = await connectClientWithRetry(databaseUrl(env.DATABASE_ADMIN_URL, databaseName), options);
+          // The deletion resolver already validated the exact immutable target.
+          // Do not re-apply normal readiness checks during a controlled retry.
+          tenant = await connectClientWithRetry(
+            adminConnectionStringForTarget(placement.serverId, databaseName, process.env), options,
+          );
           try {
             const mediaAssetsTable = await tenant.query(
               "SELECT to_regclass('public.media_assets') IS NOT NULL AS exists",
             );
             if (mediaAssetsTable.rows[0]?.exists === true) {
-              const assets = await tenant.query('SELECT storage_key FROM public.media_assets ORDER BY storage_key');
+              const assets = await tenant.query(
+                'SELECT storage_key FROM public.media_assets WHERE tenant_id = $1 ORDER BY storage_key',
+                [request.tenant_id],
+              );
               storageKeys = [...new Set([
                 ...storageKeys,
                 ...assets.rows.flatMap((row: { storage_key: string }) => variantKeys(row.storage_key)),
               ])];
             }
+            // Validate the complete manifest before revoking OAuth or deleting any object.
+            assertTenantStorageManifest(request.tenant_id, storageKeys);
 
-            // Revoke Google OAuth before dropping the tenant database. Match the
-            // existing disconnect policy: revoke BTime access, but leave events
-            // already created in the user's Google Calendar untouched.
+            // Capture the encrypted token now, but do not revoke it until the
+            // immutable operation snapshot and complete media manifest are persisted.
             const googleTable = await tenant.query(
               "SELECT to_regclass('public.google_calendar_connections') IS NOT NULL AS exists",
             );
@@ -2804,21 +4117,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
                 [request.tenant_id],
               );
               if (googleConnection.rows[0]) {
-                if (!isGoogleCalendarConfigured()) {
-                  throw new HttpError(503, 'google_calendar_revocation_not_configured',
-                    'לעסק יש חיבור Google Calendar פעיל, אך הגדרות הביטול אינן זמינות. המחיקה נעצרה כדי לא להשאיר הרשאה חיצונית פעילה.');
-                }
-                const refreshToken = decryptGoogleToken(googleConnection.rows[0].refresh_token_encrypted as string);
-                const revokeResponse = await fetch('https://oauth2.googleapis.com/revoke', {
-                  method: 'POST',
-                  headers: { 'content-type': 'application/x-www-form-urlencoded' },
-                  body: new URLSearchParams({ token: refreshToken }),
-                  signal: AbortSignal.timeout(12_000),
-                });
-                if (!revokeResponse.ok && revokeResponse.status !== 400) {
-                  throw new HttpError(502, 'google_calendar_revocation_failed',
-                    'לא הצלחנו לבטל את הרשאת Google Calendar. אפשר לנסות שוב; העסק עדיין לא נמחק.');
-                }
+                googleRefreshTokenEncrypted = googleConnection.rows[0].refresh_token_encrypted as string;
               }
             }
           } finally {
@@ -2826,59 +4125,181 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
             tenant = undefined;
           }
         }
-        // Persist the complete manifest before touching storage or dropping the DB.
-        // Re-read media_assets on every retry while the tenant DB still exists, so
-        // older/incomplete manifests cannot leave untracked objects behind.
+        // Persist an immutable operation snapshot and the complete media manifest
+        // before removing external objects or tenant rows.
+        const targetSnapshot = {
+          environment: process.env.NODE_ENV || 'production',
+          target_id: placement.targetId,
+          server_id: placement.serverId,
+          database_name: databaseName,
+          storage_mode: placement.mode,
+          schema_version: placement.schemaVersion,
+          // The full media manifest is captured in the immutable operation snapshot
+          // before any external object or tenant data is removed.
+          media_manifest: storageKeys,
+        };
+        if (priorOperation.rows[0]) {
+          const prior = priorOperation.rows[0];
+          const snapshot = prior.target_snapshot ?? {};
+          if (prior.operation_type !== 'delete' || prior.tenant_id !== request.tenant_id ||
+              snapshot.environment !== targetSnapshot.environment ||
+              snapshot.target_id !== targetSnapshot.target_id ||
+              snapshot.server_id !== targetSnapshot.server_id ||
+              snapshot.database_name !== targetSnapshot.database_name ||
+              snapshot.storage_mode !== targetSnapshot.storage_mode ||
+              snapshot.schema_version !== targetSnapshot.schema_version) {
+            throw new HttpError(409, 'storage_deletion_operation_mismatch');
+          }
+          storageOperationId = prior.operation_id;
+          const savedManifest = snapshot.media_manifest;
+          if (!Array.isArray(savedManifest) || savedManifest.some((key: unknown) => typeof key !== 'string')) {
+            throw new HttpError(409, 'storage_deletion_manifest_missing',
+              'The existing deletion operation has no immutable media manifest; stop for manual reconciliation.');
+          }
+          // A retry may discover fewer keys after partial deletion, but it must
+          // never silently add a new object to an already-frozen manifest.
+          if (storageKeys.some((key) => !(savedManifest as string[]).includes(key))) {
+            throw new HttpError(409, 'storage_deletion_manifest_changed',
+              'The tenant media inventory changed after the deletion manifest was frozen; stop for manual reconciliation.');
+          }
+          storageKeys = [...savedManifest] as string[];
+          if (prior.status !== 'succeeded') {
+            await registry.query(
+              `UPDATE app.storage_operations
+                  SET status = 'running', attempt_count = attempt_count + 1,
+                      started_at = now(), completed_at = NULL, last_error = NULL
+                WHERE operation_id = $1`,
+              [storageOperationId],
+            );
+          }
+        } else {
+          const operation = await registry.query(
+            `INSERT INTO app.storage_operations
+               (operation_type, tenant_id, idempotency_key, target_snapshot, status, requested_by, started_at)
+             VALUES ('delete', $1, $2, $3::jsonb, 'running', 'super_admin', now())
+             RETURNING operation_id`,
+            [request.tenant_id, idempotencyKey, JSON.stringify(targetSnapshot)],
+          );
+          storageOperationId = operation.rows[0].operation_id;
+        }
+        assertTenantStorageManifest(request.tenant_id, storageKeys);
         await registry.query(
-          'UPDATE public.business_deletion_requests SET database_name = $2, storage_keys = $3::jsonb WHERE id = $1',
-          [requestId, databaseName, JSON.stringify(storageKeys)],
+          `UPDATE public.business_deletion_requests
+              SET database_name = $2, storage_keys = $3::jsonb, storage_operation_id = $4
+            WHERE id = $1`,
+          [requestId, placement.mode === 'dedicated' ? databaseName : null, JSON.stringify(storageKeys), storageOperationId],
         );
       }
 
-      if (!databaseName || !/^biz_[a-f0-9]{24}$/.test(databaseName)) {
-        throw new HttpError(409, 'tenant_database_mapping_missing', 'לא נמצא מיפוי תקין למסד הנתונים של העסק; המחיקה נעצרה כדי לא למחוק משאב שגוי.');
-      }
-      if (request.tenant_id) {
-        const expectedDatabaseName = 'biz_' + String(request.tenant_id).replace(/-/g, '').slice(0, 24);
-        if (databaseName !== expectedDatabaseName) {
-          throw new HttpError(409, 'tenant_database_mapping_mismatch', 'מיפוי מסד הנתונים אינו תואם לעסק; המחיקה נעצרה.');
+      // The immutable operation snapshot and media manifest now exist. Only
+      // after that durable recovery point may we revoke external integrations.
+      if (googleRefreshTokenEncrypted) {
+        if (!isGoogleCalendarConfigured()) {
+          throw new HttpError(503, 'google_calendar_revocation_not_configured',
+            'לעסק יש חיבור Google Calendar פעיל, אך הגדרות הביטול אינן זמינות. המחיקה נעצרה כדי לא להשאיר הרשאה חיצונית פעילה.');
         }
-
+        const refreshToken = decryptGoogleToken(googleRefreshTokenEncrypted);
+        const revokeResponse = await fetch('https://oauth2.googleapis.com/revoke', {
+          method: 'POST',
+          headers: { 'content-type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({ token: refreshToken }),
+          signal: AbortSignal.timeout(12_000),
+        });
+        if (!revokeResponse.ok && revokeResponse.status !== 400) {
+          throw new HttpError(502, 'google_calendar_revocation_failed',
+            'לא הצלחנו לבטל את הרשאת Google Calendar. אפשר לנסות שוב; העסק עדיין לא נמחק.');
+        }
       }
+
+      // Re-check immediately before the destructive storage operation. The
+      // manifest is frozen in the immutable operation snapshot and reused on retries.
+      assertTenantStorageManifest(request.tenant_id, storageKeys);
 
       for (let offset = 0; offset < storageKeys.length; offset += 1000) {
         await storage.remove(storageKeys.slice(offset, offset + 1000));
       }
-      if (databaseName) {
-        databaseAdmin = await connectClientWithRetry(env.DATABASE_ADMIN_URL, options);
-        await databaseAdmin.query(`DROP DATABASE IF EXISTS ${quoteIdentifier(databaseName)} WITH (FORCE)`);
-        await databaseAdmin.end();
-        databaseAdmin = undefined;
+      if (placement.mode === 'shared') {
+        const sharedTenant = await connectClientWithRetry(
+          adminConnectionStringForTarget(placement.serverId, databaseName, process.env), options,
+        );
+        try {
+          await deleteTenantRowsFromSharedDatabase(sharedTenant, request.tenant_id);
+        } finally {
+          await sharedTenant.end().catch(() => {});
+        }
+      } else {
+        await databaseAdmin!.query(`DROP DATABASE IF EXISTS ${quoteIdentifier(databaseName)} WITH (FORCE)`);
       }
 
       await registry.query('BEGIN');
       try {
-        if (request.tenant_id) {
-          await registry.query('DELETE FROM public.businesses WHERE id = $1', [request.tenant_id]);
+        if (storageOperationId) {
+          await registry.query(
+            `UPDATE app.storage_operations
+                SET status = 'succeeded', completed_at = now(), last_error = NULL
+              WHERE operation_id = $1`,
+            [storageOperationId],
+          );
+          if (placement.targetId) {
+            await registry.query(
+              'SELECT app.complete_tenant_storage_deletion($1, $2)',
+              [request.tenant_id, storageOperationId],
+            );
+          }
         }
+        if (placement.mode === 'dedicated' && placement.targetId) {
+          await registry.query(
+            `UPDATE app.storage_targets
+                SET lifecycle_state = 'disabled', readiness_verified_at = NULL, updated_at = now()
+              WHERE target_id = $1 AND storage_mode = 'dedicated'
+                AND NOT EXISTS (SELECT 1 FROM app.tenant_storage_assignments WHERE target_id = $1)`,
+            [placement.targetId],
+          );
+        }
+        await registry.query('DELETE FROM app.tenant_databases WHERE tenant_id = $1', [request.tenant_id]);
+        await registry.query('DELETE FROM public.businesses WHERE id = $1', [request.tenant_id]);
         await registry.query(
           `UPDATE public.business_deletion_requests
               SET status = 'completed', completed_at = now(), tenant_id = NULL,
-                  database_name = COALESCE(database_name, $2), storage_keys = $3::jsonb
+                  database_name = $2, storage_keys = $3::jsonb, storage_operation_id = $4
             WHERE id = $1`,
-          [requestId, databaseName, JSON.stringify(storageKeys)],
+          [requestId, placement.mode === 'dedicated' ? databaseName : null, JSON.stringify(storageKeys), storageOperationId ?? null],
         );
         await registry.query(
-          "INSERT INTO public.platform_audit_log (actor_type, actor_email, action, metadata) VALUES ('super_admin', $1, 'business_deleted', $2::jsonb)",
-          ['super_admin', JSON.stringify({ deletion_request_id: requestId, business_name: request.business_name, business_slug: request.business_slug, database_name: databaseName })],
+          `INSERT INTO public.platform_audit_log
+             (actor_type, actor_email, action, tenant_id, metadata)
+           VALUES ('super_admin', 'super_admin', 'business_deleted', NULL, $1::jsonb)`,
+          [JSON.stringify({
+            tenant_id: request.tenant_id, deletion_request_id: requestId,
+            business_name: request.business_name, business_slug: request.business_slug,
+            database_name: databaseName, storage_mode: placement.mode, server_id: placement.serverId,
+          })],
         );
         await registry.query('COMMIT');
       } catch (error) {
         await registry.query('ROLLBACK').catch(() => {});
         throw error;
       }
-      return { deleted: true, business_name: request.business_name, message: 'העסק, מסד הנתונים הייעודי וקובצי המדיה שנרשמו הוסרו.' };
+      return {
+        deleted: true,
+        business_name: request.business_name,
+        message: placement.mode === 'shared'
+          ? 'נתוני העסק והמדיה הוסרו מתוך המסד המשותף; מסד Shared נשאר פעיל עבור העסקים האחרים.'
+          : 'העסק, מסד הנתונים הייעודי וקובצי המדיה שנרשמו הוסרו.',
+      };
     } catch (error) {
+      if (storageOperationId && registry) {
+        await registry.query(
+          `UPDATE app.storage_operations
+              SET status = 'failed', last_error = $2, completed_at = now()
+            WHERE operation_id = $1
+              AND EXISTS (
+                SELECT 1 FROM public.business_deletion_requests
+                 WHERE id = $3 AND status = 'approved'
+              )`,
+          [storageOperationId, (error instanceof Error ? error.message : 'business_deletion_failed').slice(0, 3900), requestId],
+        ).catch(() => {});
+      }
       if (error instanceof HttpError) throw error;
       req.log.error({ err: error }, 'approved business deletion failed');
       throw new HttpError(500, 'business_deletion_failed', 'Business deletion failed; the approved request can be retried safely.');
@@ -2899,7 +4320,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
   app.get('/businesses/:id/domains', async (req) => {
     const tenantId = String((req.params as { id: string }).id);
     if (!/^[0-9a-f-]{36}$/i.test(tenantId)) throw new HttpError(404, 'business_not_found');
-    if (!env.SUPERADMIN_DATABASE_URL || !env.DATABASE_ADMIN_URL) throw new HttpError(503, 'provisioning_not_configured');
+    if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
     const options = { ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined };
     let registry: pg.Client | undefined;
     try {
@@ -2919,25 +4340,24 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     if (!/^[0-9a-f-]{36}$/i.test(tenantId)) throw new HttpError(404, 'business_not_found');
     const { domain: rawDomain } = DomainInput.parse(req.body);
     const domain = requireDomain(rawDomain);
-    if (!env.SUPERADMIN_DATABASE_URL || !env.DATABASE_ADMIN_URL) throw new HttpError(503, 'provisioning_not_configured');
+    if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
     const options = { ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined };
     let registry: pg.Client | undefined;
     let tenant: pg.Client | undefined;
-    let insertedRegistry = false;
+    let lease: Awaited<ReturnType<typeof startBusinessSyncOperation>> | undefined;
     try {
       registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, options);
-      const databaseName = await getTenantDatabase(registry, tenantId);
       const business = await registry.query('SELECT id FROM public.businesses WHERE id = $1', [tenantId]);
       if (!business.rowCount) throw new HttpError(404, 'business_not_found');
       const existingRegistry = await registry.query(
-        'SELECT tenant_id, is_verified FROM public.business_domains WHERE domain = $1',
+        'SELECT tenant_id, is_verified, is_primary FROM public.business_domains WHERE domain = $1',
         [domain],
       );
       if (existingRegistry.rowCount && existingRegistry.rows[0].tenant_id !== tenantId) {
         throw new HttpError(409, 'domain_already_registered');
       }
 
-      tenant = await connectClientWithRetry(databaseUrl(env.DATABASE_ADMIN_URL, databaseName), options);
+      tenant = await connectClientWithRetry(await getTenantAdminConnectionString(registry, tenantId), options);
       const existingTenant = await tenant.query(
         'SELECT tenant_id FROM public.business_domains WHERE domain = $1',
         [domain],
@@ -2946,27 +4366,48 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         throw new HttpError(409, 'domain_already_registered');
       }
 
-      // The central registry is authoritative. Re-running registration repairs a
-      // partial prior write instead of getting stuck on a duplicate-key error.
       const verified = Boolean(existingRegistry.rows[0]?.is_verified);
-      if (!existingRegistry.rowCount) {
-        await registry.query(
-          'INSERT INTO public.business_domains (tenant_id, domain, is_verified, is_primary) VALUES ($1, $2, false, false)',
-          [tenantId, domain],
-        );
-        insertedRegistry = true;
+      try {
+        lease = await startBusinessSyncOperation(registry, {
+          tenantId,
+          operationType: 'business_domain',
+          resourceKey: `business.domain:${domain}`,
+          desiredState: { action: 'upsert', domain, is_verified: verified, is_primary: Boolean(existingRegistry.rows[0]?.is_primary) },
+          requestedBy: 'super_admin',
+        });
+      } catch (error) {
+        if ((error as { code?: string }).code === '23505') {
+          throw new HttpError(409, 'business_sync_recovery_required',
+            'A previous update for this domain still needs recovery.');
+        }
+        throw error;
       }
-      if (!existingTenant.rowCount) {
-        await tenant.query(
-          'INSERT INTO public.business_domains (tenant_id, domain, is_verified, is_primary) VALUES ($1, $2, $3, false)',
-          [tenantId, domain, verified],
-        );
-      } else {
-        await tenant.query(
-          'UPDATE public.business_domains SET is_verified = $3 WHERE tenant_id = $1 AND domain = $2',
-          [tenantId, domain, verified],
-        );
-      }
+
+      const registryWrite = await registry.query(
+        `INSERT INTO public.business_domains (tenant_id, domain, is_verified, is_primary)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (domain) DO UPDATE
+           SET is_verified = EXCLUDED.is_verified,
+               is_primary = EXCLUDED.is_primary
+         WHERE public.business_domains.tenant_id = EXCLUDED.tenant_id
+         RETURNING tenant_id`,
+        [tenantId, domain, verified, Boolean(existingRegistry.rows[0]?.is_primary)],
+      );
+      if (registryWrite.rowCount !== 1) throw Object.assign(new Error('domain_already_registered'), { code: '23505' });
+
+      const tenantWrite = await tenant.query(
+        `INSERT INTO public.business_domains (tenant_id, domain, is_verified, is_primary)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (domain) DO UPDATE
+           SET is_verified = EXCLUDED.is_verified,
+               is_primary = EXCLUDED.is_primary
+         WHERE public.business_domains.tenant_id = EXCLUDED.tenant_id
+         RETURNING tenant_id`,
+        [tenantId, domain, verified, Boolean(existingRegistry.rows[0]?.is_primary)],
+      );
+      if (tenantWrite.rowCount !== 1) throw Object.assign(new Error('domain_already_registered'), { code: '23505' });
+
+      await completeBusinessSyncOperation(registry, lease);
       return reply.code(existingRegistry.rowCount && existingTenant.rowCount ? 200 : 201).send({
         domain,
         verified,
@@ -2979,13 +4420,26 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
           ? 'DNS ownership is already verified. Connect the domain to Vercel and configure its DNS records.'
           : 'Add the TXT record, wait for DNS propagation, then call the verify endpoint.',
       });
-    } catch (err) {
-      if (insertedRegistry && registry) {
-        await registry.query('DELETE FROM public.business_domains WHERE tenant_id = $1 AND domain = $2 AND NOT is_verified', [tenantId, domain]).catch(() => {});
+    } catch (error) {
+      if (lease && registry) {
+        if ((error as { code?: string }).code === '23505') {
+          await cancelBusinessSyncOperation(registry, lease, 'DOMAIN_ALREADY_REGISTERED').catch((markError) => {
+            req.log.error({ err: markError, tenantId, operationId: lease!.operationId },
+              'domain sync conflict marker could not be updated');
+          });
+          throw new HttpError(409, 'domain_already_registered');
+        }
+        await failBusinessSyncOperation(registry, lease, error).catch((markError) => {
+          req.log.error({ err: markError, tenantId, operationId: lease!.operationId },
+            'domain sync recovery marker could not be updated');
+        });
+        req.log.error({ err: error, tenantId, operationId: lease.operationId }, 'domain registration sync requires recovery');
+        throw new HttpError(503, 'business_sync_pending_recovery',
+          'The Registry domain record was retained. The tenant mirror needs Super Admin recovery.');
       }
-      if ((err as { code?: string }).code === '23505') throw new HttpError(409, 'domain_already_registered');
-      if (err instanceof HttpError) throw err;
-      req.log.error({ err }, 'custom domain registration failed');
+      if ((error as { code?: string }).code === '23505') throw new HttpError(409, 'domain_already_registered');
+      if (error instanceof HttpError) throw error;
+      req.log.error({ err: error }, 'custom domain registration failed');
       throw new HttpError(500, 'domain_registration_failed');
     } finally {
       if (tenant) await tenant.end().catch(() => {});
@@ -2997,36 +4451,83 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     const tenantId = String((req.params as { id: string }).id);
     const domain = requireDomain(decodeURIComponent(String((req.params as { domain: string }).domain)));
     if (!/^[0-9a-f-]{36}$/i.test(tenantId)) throw new HttpError(404, 'business_not_found');
-    if (!env.SUPERADMIN_DATABASE_URL || !env.DATABASE_ADMIN_URL) throw new HttpError(503, 'provisioning_not_configured');
+    if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
     const options = { ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined };
     let registry: pg.Client | undefined;
     let tenant: pg.Client | undefined;
+    let lease: Awaited<ReturnType<typeof startBusinessSyncOperation>> | undefined;
     try {
       registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, options);
-      const databaseName = await getTenantDatabase(registry, tenantId);
       const domainRow = await registry.query(
-        'SELECT id FROM public.business_domains WHERE tenant_id = $1 AND domain = $2',
-        [tenantId, domain],
+        'SELECT tenant_id, is_primary FROM public.business_domains WHERE domain = $1',
+        [domain],
       );
       if (!domainRow.rowCount) throw new HttpError(404, 'domain_not_registered');
+      if (domainRow.rows[0].tenant_id !== tenantId) throw new HttpError(409, 'domain_already_registered');
       if (!(await hasDomainVerification(domain, tenantId))) {
         throw new HttpError(409, 'dns_verification_not_found', 'TXT verification record was not found');
       }
-      tenant = await connectClientWithRetry(databaseUrl(env.DATABASE_ADMIN_URL, databaseName), options);
-      // Repair a missing tenant copy before enabling central routing. If the
-      // central update fails, the domain remains unverified in the registry.
+
+      tenant = await connectClientWithRetry(await getTenantAdminConnectionString(registry, tenantId), options);
+      try {
+        lease = await startBusinessSyncOperation(registry, {
+          tenantId,
+          operationType: 'business_domain',
+          resourceKey: `business.domain:${domain}`,
+          desiredState: { action: 'verify', domain, is_verified: true, is_primary: Boolean(domainRow.rows[0].is_primary) },
+          requestedBy: 'super_admin',
+        });
+      } catch (error) {
+        if ((error as { code?: string }).code === '23505') {
+          throw new HttpError(409, 'business_sync_recovery_required',
+            'A previous update for this domain still needs recovery.');
+        }
+        throw error;
+      }
+
       const tenantUpdated = await tenant.query(
+        `INSERT INTO public.business_domains (tenant_id, domain, is_verified, is_primary)
+         VALUES ($1, $2, true, $3)
+         ON CONFLICT (domain) DO UPDATE
+           SET is_verified = true,
+               is_primary = EXCLUDED.is_primary
+         WHERE public.business_domains.tenant_id = EXCLUDED.tenant_id
+         RETURNING domain`,
+        [tenantId, domain, Boolean(domainRow.rows[0].is_primary)],
+      );
+      if (tenantUpdated.rowCount !== 1) throw Object.assign(new Error('domain_already_registered'), { code: '23505' });
+
+      const registryUpdated = await registry.query(
         'UPDATE public.business_domains SET is_verified = true WHERE tenant_id = $1 AND domain = $2 RETURNING domain',
         [tenantId, domain],
       );
-      if (!tenantUpdated.rowCount) {
-        await tenant.query(
-          'INSERT INTO public.business_domains (tenant_id, domain, is_verified, is_primary) VALUES ($1, $2, true, false)',
-          [tenantId, domain],
-        );
+      if (registryUpdated.rowCount !== 1) throw new Error('registry_domain_row_missing_during_verification');
+
+      await completeBusinessSyncOperation(registry, lease);
+      return {
+        domain,
+        verified: true,
+        note: 'DNS ownership verified. The domain still must be connected to the web hosting provider and pointed to its target.',
+      };
+    } catch (error) {
+      if (lease && registry) {
+        if ((error as { code?: string }).code === '23505') {
+          await cancelBusinessSyncOperation(registry, lease, 'DOMAIN_ALREADY_REGISTERED').catch((markError) => {
+            req.log.error({ err: markError, tenantId, operationId: lease!.operationId },
+              'domain verification conflict marker could not be updated');
+          });
+          throw new HttpError(409, 'domain_already_registered');
+        }
+        await failBusinessSyncOperation(registry, lease, error).catch((markError) => {
+          req.log.error({ err: markError, tenantId, operationId: lease!.operationId },
+            'domain verification recovery marker could not be updated');
+        });
+        req.log.error({ err: error, tenantId, operationId: lease.operationId }, 'domain verification sync requires recovery');
+        throw new HttpError(503, 'business_sync_pending_recovery',
+          'The tenant domain mirror may be verified, but Registry synchronization needs Super Admin recovery.');
       }
-      await registry.query('UPDATE public.business_domains SET is_verified = true WHERE tenant_id = $1 AND domain = $2', [tenantId, domain]);
-      return { domain, verified: true, note: 'DNS ownership verified. The domain still must be connected to the web hosting provider and pointed to its target.' };
+      if (error instanceof HttpError) throw error;
+      throw error;
     } finally {
       if (tenant) await tenant.end().catch(() => {});
       if (registry) await registry.end().catch(() => {});
@@ -3037,27 +4538,71 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     const tenantId = String((req.params as { id: string }).id);
     const domain = requireDomain(decodeURIComponent(String((req.params as { domain: string }).domain)));
     if (!/^[0-9a-f-]{36}$/i.test(tenantId)) throw new HttpError(404, 'business_not_found');
-    if (!env.SUPERADMIN_DATABASE_URL || !env.DATABASE_ADMIN_URL) throw new HttpError(503, 'provisioning_not_configured');
+    if (!env.SUPERADMIN_DATABASE_URL) throw new HttpError(503, 'provisioning_not_configured');
     const options = { ssl: env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined };
     let registry: pg.Client | undefined;
     let tenant: pg.Client | undefined;
+    let lease: Awaited<ReturnType<typeof startBusinessSyncOperation>> | undefined;
     try {
       registry = await connectClientWithRetry(env.SUPERADMIN_DATABASE_URL, options);
-      const databaseName = await getTenantDatabase(registry, tenantId);
-      tenant = await connectClientWithRetry(databaseUrl(env.DATABASE_ADMIN_URL, databaseName), options);
-      // Delete the tenant copy first. If the central delete fails, a retry can
-      // still remove the registry row; doing this in the opposite order could
-      // strand an unremovable tenant copy after the registry row disappeared.
-      const tenantResult = await tenant.query(
-        'DELETE FROM public.business_domains WHERE tenant_id = $1 AND domain = $2 RETURNING domain',
+      const registryDomain = await registry.query(
+        'SELECT tenant_id FROM public.business_domains WHERE domain = $1',
+        [domain],
+      );
+      if (registryDomain.rowCount && registryDomain.rows[0].tenant_id !== tenantId) {
+        throw new HttpError(409, 'domain_already_registered');
+      }
+
+      tenant = await connectClientWithRetry(await getTenantAdminConnectionString(registry, tenantId), options);
+      const tenantDomain = await tenant.query(
+        'SELECT tenant_id FROM public.business_domains WHERE domain = $1',
+        [domain],
+      );
+      if (tenantDomain.rowCount && tenantDomain.rows[0].tenant_id !== tenantId) {
+        throw new HttpError(409, 'domain_already_registered');
+      }
+      if (!registryDomain.rowCount && !tenantDomain.rowCount) throw new HttpError(404, 'domain_not_registered');
+
+      try {
+        lease = await startBusinessSyncOperation(registry, {
+          tenantId,
+          operationType: 'business_domain',
+          resourceKey: `business.domain:${domain}`,
+          desiredState: { action: 'delete', domain },
+          requestedBy: 'super_admin',
+        });
+      } catch (error) {
+        if ((error as { code?: string }).code === '23505') {
+          throw new HttpError(409, 'business_sync_recovery_required',
+            'A previous update for this domain still needs recovery.');
+        }
+        throw error;
+      }
+
+      // Remove central routing first. If the tenant mirror deletion fails, the
+      // operation ledger preserves enough information for an idempotent retry.
+      await registry.query(
+        'DELETE FROM public.business_domains WHERE tenant_id = $1 AND domain = $2',
         [tenantId, domain],
       );
-      const registryResult = await registry.query(
-        'DELETE FROM public.business_domains WHERE tenant_id = $1 AND domain = $2 RETURNING domain',
+      await tenant.query(
+        'DELETE FROM public.business_domains WHERE tenant_id = $1 AND domain = $2',
         [tenantId, domain],
       );
-      if (!tenantResult.rowCount && !registryResult.rowCount) throw new HttpError(404, 'domain_not_registered');
+      await completeBusinessSyncOperation(registry, lease);
       return reply.code(204).send();
+    } catch (error) {
+      if (lease && registry) {
+        await failBusinessSyncOperation(registry, lease, error).catch((markError) => {
+          req.log.error({ err: markError, tenantId, operationId: lease!.operationId },
+            'domain deletion recovery marker could not be updated');
+        });
+        req.log.error({ err: error, tenantId, operationId: lease.operationId }, 'domain deletion sync requires recovery');
+        throw new HttpError(503, 'business_sync_pending_recovery',
+          'Central domain routing was removed; the tenant mirror needs Super Admin recovery.');
+      }
+      if (error instanceof HttpError) throw error;
+      throw error;
     } finally {
       if (tenant) await tenant.end().catch(() => {});
       if (registry) await registry.end().catch(() => {});

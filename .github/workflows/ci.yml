@@ -32,7 +32,19 @@ jobs:
       - name: Test legal document comparison normalization
         run: npm run test:legal-documents
         working-directory: backend
+      - name: Check optional read-only Registry comparison configuration
+        id: registry-readonly
+        env:
+          REGISTRY_READONLY_URL: ${{ secrets.LEGAL_REGISTRY_READONLY_DATABASE_URL }}
+        run: |
+          if [ -n "$REGISTRY_READONLY_URL" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Read-only Registry comparison skipped because LEGAL_REGISTRY_READONLY_DATABASE_URL is not configured. Local legal-document validation and normalization tests still run."
+          fi
       - name: Compare all legal documents with Registry (read-only)
+        if: ${{ steps.registry-readonly.outputs.configured == 'true' }}
         env:
           LEGAL_REGISTRY_READONLY_DATABASE_URL: ${{ secrets.LEGAL_REGISTRY_READONLY_DATABASE_URL }}
           DATABASE_SSL: 'true'

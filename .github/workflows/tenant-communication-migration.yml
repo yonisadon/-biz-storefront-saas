@@ -29,6 +29,9 @@ on:
       - 'backend/migrations/tenant-057-communication-appointment-start-snapshot.sql'
       - 'backend/migrations/tenant-058-communication-appointment-updated-at-snapshot.sql'
       - 'backend/migrations/tenant-063-appointment-customer-name-pii.sql'
+      - 'backend/migrations/tenant-068-provider-message-tenant-scope.sql'
+      - 'backend/migrations/tenant-069-waitlist-service-tenant-validation.sql'
+      - 'backend/tests/fixtures/tenant-shared-isolation-assertions.sql'
       - 'backend/tests/fixtures/tenant-communication-preview-prerequisites.sql'
       - 'backend/tests/fixtures/tenant-communication-preview-assertions.sql'
       - 'backend/tests/fixtures/tenant-communication-summary-assertions.sql'
@@ -60,6 +63,10 @@ on:
       - 'backend/migrations/tenant-056-provider-event-monthly-periods.sql'
       - 'backend/migrations/tenant-057-communication-appointment-start-snapshot.sql'
       - 'backend/migrations/tenant-058-communication-appointment-updated-at-snapshot.sql'
+      - 'backend/migrations/tenant-068-provider-message-tenant-scope.sql'
+      - 'backend/migrations/tenant-069-waitlist-service-tenant-validation.sql'
+      - 'backend/tests/fixtures/tenant-shared-isolation-assertions.sql'
+      - 'backend/tests/fixtures/tenant-shared-rls-assertions.sql'
       - 'backend/tests/fixtures/tenant-communication-preview-prerequisites.sql'
       - 'backend/tests/fixtures/tenant-communication-preview-assertions.sql'
       - 'backend/tests/fixtures/tenant-communication-summary-assertions.sql'
@@ -109,12 +116,16 @@ jobs:
         run: |
           set -euo pipefail
           psql -h localhost -U postgres -d btime_tenant_test -v ON_ERROR_STOP=1 <<'SQL'
+          INSERT INTO public.businesses (id)
+          VALUES ('00000000-0000-0000-0000-000000000099')
+          ON CONFLICT (id) DO NOTHING;
           INSERT INTO public.communication_outbox
             (tenant_id, channel, event_type, language, status, delivery_mode, billable_units)
           VALUES
             ('00000000-0000-0000-0000-000000000001', 'sms', 'appointment_confirmation', 'he', 'dry_run', 'preview', 1),
             ('00000000-0000-0000-0000-000000000001', 'sms', 'appointment_confirmation', 'he', 'blocked_length', 'preview', 2),
-            ('00000000-0000-0000-0000-000000000001', 'sms', 'appointment_confirmation', 'he', 'pending_dispatch', 'simulation', 1);
+            ('00000000-0000-0000-0000-000000000001', 'sms', 'appointment_confirmation', 'he', 'pending_dispatch', 'simulation', 1),
+            ('00000000-0000-0000-0000-000000000099', 'sms', 'appointment_confirmation', 'he', 'dry_run', 'preview', 1);
           SQL
           psql -h localhost -U postgres -d btime_tenant_test -v ON_ERROR_STOP=1 -f backend/migrations/tenant-037-retire-communication-preview-states.sql
       - name: Re-run cleanup migration to verify idempotence
@@ -145,6 +156,29 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d btime_tenant_test -v ON_ERROR_STOP=1 -f backend/migrations/tenant-046-communication-retention-access-paths.sql
+      - name: Verify communication summary backfill preserves each tenant in a Shared database
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d btime_tenant_test -v ON_ERROR_STOP=1 <<'SQL'
+          DO $body$
+          BEGIN
+            IF NOT EXISTS (
+              SELECT 1 FROM public.communication_monthly_summaries
+               WHERE tenant_id = '00000000-0000-0000-0000-000000000099'
+                 AND channel = 'sms' AND created_count >= 1
+            ) THEN
+              RAISE EXCEPTION 'tenant-040 monthly summary backfill did not preserve the second tenant';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM public.communication_monthly_summaries
+               WHERE tenant_id = '00000000-0000-0000-0000-000000000001'
+                 AND channel = 'sms' AND created_count >= 3
+            ) THEN
+              RAISE EXCEPTION 'tenant-040 monthly summary backfill did not preserve the first tenant';
+            END IF;
+          END $body$;
+          SQL
       - name: Seed legacy provider statuses before lifecycle normalization
         env:
           PGPASSWORD: postgres
@@ -366,6 +400,18 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d btime_tenant_test -v ON_ERROR_STOP=1 -f backend/migrations/tenant-063-appointment-customer-name-pii.sql
+      - name: Apply Shared tenant integrity migrations and verify idempotence
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          for migration in \
+            backend/migrations/tenant-068-provider-message-tenant-scope.sql \
+            backend/migrations/tenant-069-waitlist-service-tenant-validation.sql; do
+            psql -h localhost -U postgres -d btime_tenant_test -v ON_ERROR_STOP=1 -f "$migration"
+            psql -h localhost -U postgres -d btime_tenant_test -v ON_ERROR_STOP=1 -f "$migration"
+          done
+          psql -h localhost -U postgres -d btime_tenant_test -v ON_ERROR_STOP=1 -f backend/tests/fixtures/tenant-shared-isolation-assertions.sql
       - name: Verify optional encrypted appointment customer-name storage
         env:
           PGPASSWORD: postgres

@@ -3,10 +3,504 @@ import { createECDH, createHash, randomBytes, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { execFileSync } from 'node:child_process';
 import { derivePushCapabilityToken, generateVapidKeys, hashPushCapability } from '../src/pushCrypto';
+import { loadBusyMinuteRanges } from '../src/appointmentAvailability';
+
+async function runBusinessSyncRecoveryIntegration(args: {
+  app: any;
+  pool: any;
+  pgModule: any;
+  adminHeaders: Record<string, string>;
+  ownerSessionCookie: string;
+  userId: string;
+  email: string;
+  manualBusinessId: string;
+  databaseUrl: string;
+}): Promise<void> {
+  const { app, pool, pgModule, adminHeaders, ownerSessionCookie, userId, email, manualBusinessId, databaseUrl } = args;
+  // Exercise the durable Registry/Tenant business sync lifecycle using a real
+  // disposable Dedicated tenant: owner profile, Super Admin status, domains and retry.
+  const { provisionBusinessForOwner: provisionSyncBusiness } = await import('../src/provisioning');
+  let syncBusiness: Awaited<ReturnType<typeof provisionSyncBusiness>> | undefined;
+  let syncTenantDb: import('pg').Client | undefined;
+  try {
+    syncBusiness = await provisionSyncBusiness(
+      { id: userId, email, phone: '+972501234567' },
+      { name: 'Sync Lifecycle Integration', slug: 'sync-' + randomUUID().replace(/-/g, '').slice(0, 16), storefront_language: 'he' },
+    );
+    const syncToken = new URL(syncBusiness.management_url).pathname.split('/').pop()!;
+    const syncTenantUrl = new URL(databaseUrl);
+    syncTenantUrl.pathname = '/' + syncBusiness.database;
+    syncTenantDb = new pgModule.default.Client({ connectionString: syncTenantUrl.toString() });
+    await syncTenantDb.connect();
+  
+    const sharedFixtureTenantId = randomUUID();
+    const ownServiceId = randomUUID();
+    const foreignServiceId = randomUUID();
+    await syncTenantDb.query(
+      'INSERT INTO public.businesses (id, slug, name) VALUES ($1, $2, $3)',
+      [sharedFixtureTenantId, 'foreign-' + sharedFixtureTenantId.replace(/-/g, '').slice(0, 12), 'Foreign Tenant'],
+    );
+    await syncTenantDb.query(
+      `INSERT INTO public.products (id, tenant_id, kind, name)
+       VALUES ($1, $2, 'service', 'Own tenant service'),
+              ($3, $4, 'service', 'Foreign tenant service')`,
+      [ownServiceId, syncBusiness.id, foreignServiceId, sharedFixtureTenantId],
+    );
+    const ownAppointmentId = randomUUID();
+    const foreignAppointmentId = randomUUID();
+    await syncTenantDb.query(
+      `INSERT INTO public.appointments
+         (id, tenant_id, service_name, start_at, end_at, source, status)
+       VALUES
+         ($1, $2, 'Own appointment', '2030-01-01T08:00:00Z', '2030-01-01T08:30:00Z', 'manual', 'reserved'),
+         ($3, $4, 'Foreign appointment', '2030-01-01T08:00:00Z', '2030-01-01T08:30:00Z', 'manual', 'reserved')`,
+      [ownAppointmentId, syncBusiness.id, foreignAppointmentId, sharedFixtureTenantId],
+    );
+    await syncTenantDb.query(
+      `INSERT INTO public.appointment_blocks (tenant_id, start_at, end_at, reason)
+       VALUES ($1, '2030-01-01T09:00:00Z', '2030-01-01T09:30:00Z', 'Foreign tenant block')`,
+      [sharedFixtureTenantId],
+    );
+    await syncTenantDb.query("SELECT set_config('app.current_tenant', $1, false)", [syncBusiness.id]);
+    const ownBusyRanges = await loadBusyMinuteRanges(
+      syncTenantDb as unknown as import('pg').PoolClient,
+      '2030-01-01', '2030-01-01', 'Asia/Jerusalem',
+    );
+    assert.equal(ownBusyRanges.get('2030-01-01')?.length, 1,
+      'availability must not include another tenant appointment or block');
+    await syncTenantDb.query("SELECT set_config('app.current_tenant', $1, false)", [sharedFixtureTenantId]);
+    const foreignBusyRanges = await loadBusyMinuteRanges(
+      syncTenantDb as unknown as import('pg').PoolClient,
+      '2030-01-01', '2030-01-01', 'Asia/Jerusalem',
+    );
+    assert.equal(foreignBusyRanges.get('2030-01-01')?.length, 2,
+      'availability must include only the active tenant appointment and block');
+    await syncTenantDb.query("SELECT set_config('app.current_tenant', $1, false)", [syncBusiness.id]);
+    const validWaitlistEntry = await syncTenantDb.query(
+      `INSERT INTO public.waitlist_entries
+         (tenant_id, customer_name, customer_phone, service_ids, service_names, preferred_date)
+       VALUES ($1, 'Waitlist Customer', '+972501234567', ARRAY[$2::uuid], ARRAY['Own tenant service'], CURRENT_DATE + 1)
+       RETURNING id`,
+      [syncBusiness.id, ownServiceId],
+    );
+    assert.equal(validWaitlistEntry.rowCount, 1, 'same-tenant waitlist service reference must be accepted');
+    await syncTenantDb.query('DELETE FROM public.waitlist_entries WHERE id = $1', [validWaitlistEntry.rows[0].id]);
+    await assert.rejects(
+      syncTenantDb.query(
+        `INSERT INTO public.waitlist_entries
+           (tenant_id, customer_name, customer_phone, service_ids, service_names, preferred_date)
+         VALUES ($1, 'Waitlist Customer', '+972501234567', ARRAY[$2::uuid], ARRAY['Foreign tenant service'], CURRENT_DATE + 1)`,
+        [syncBusiness.id, foreignServiceId],
+      ),
+      (error: { code?: string; message?: string }) =>
+        error.code === '23514' && error.message?.includes('waitlist_service_ids_must_belong_to_tenant'),
+      'cross-tenant waitlist service reference must be rejected by PostgreSQL',
+    );
+  
+    const sharedProviderMessageId = 'shared-provider-' + randomUUID();
+    await syncTenantDb.query(
+      `INSERT INTO public.communication_outbox
+         (tenant_id, channel, event_type, language, status, provider_name, provider_message_id, message_text,
+          encoding, billable_units, fits_single_unit)
+       VALUES
+         ($1, 'sms', 'appointment_confirmation', 'he', 'ready_for_provider', 'vibrate', $3, 'Tenant A', 'GSM-7', 1, true),
+         ($2, 'sms', 'appointment_confirmation', 'he', 'ready_for_provider', 'vibrate', $3, 'Tenant B', 'GSM-7', 1, true)`,
+      [syncBusiness.id, sharedFixtureTenantId, sharedProviderMessageId],
+    );
+    await assert.rejects(
+      syncTenantDb.query(
+        `INSERT INTO public.communication_outbox
+           (tenant_id, channel, event_type, language, status, provider_name, provider_message_id, message_text,
+            encoding, billable_units, fits_single_unit)
+         VALUES ($1, 'sms', 'appointment_confirmation', 'he', 'ready_for_provider', 'vibrate', $2, 'Duplicate Tenant A',
+                 'GSM-7', 1, true)`,
+        [syncBusiness.id, sharedProviderMessageId],
+      ),
+      (error: { code?: string }) => error.code === '23505',
+      'duplicate provider message ID within one tenant must be rejected',
+    );
+    const sharedProviderRows = await syncTenantDb.query(
+      'SELECT count(*)::int AS n FROM public.communication_outbox WHERE provider_name = $1 AND provider_message_id = $2',
+      ['vibrate', sharedProviderMessageId],
+    );
+    assert.equal(sharedProviderRows.rows[0].n, 2,
+      'the same provider message ID must be allowed for two different tenants in a Shared database');
+    await syncTenantDb.query(
+      'DELETE FROM public.communication_outbox WHERE provider_name = $1 AND provider_message_id = $2',
+      ['vibrate', sharedProviderMessageId],
+    );
+    await syncTenantDb.query('DELETE FROM public.appointment_blocks WHERE tenant_id = $1', [sharedFixtureTenantId]);
+    await syncTenantDb.query('DELETE FROM public.appointments WHERE id = ANY($1::uuid[])', [[ownAppointmentId, foreignAppointmentId]]);
+    await syncTenantDb.query('DELETE FROM public.products WHERE id = ANY($1::uuid[])', [[ownServiceId, foreignServiceId]]);
+    await syncTenantDb.query('DELETE FROM public.businesses WHERE id = $1', [sharedFixtureTenantId]);
+  
+    const profileUpdate = await app.inject({
+      method: 'PATCH',
+      url: '/api/manage/' + syncToken + '/business',
+      headers: { cookie: ownerSessionCookie, 'content-type': 'application/json' },
+      payload: { name: 'Sync Lifecycle Updated' },
+    });
+    assert.equal(profileUpdate.statusCode, 200, 'owner profile update must synchronize Registry and tenant copies');
+    const profileCopies = await Promise.all([
+      pool.query('SELECT name FROM public.businesses WHERE id = $1', [syncBusiness.id]),
+      syncTenantDb.query('SELECT name FROM public.businesses WHERE id = $1', [syncBusiness.id]),
+    ]);
+    assert.equal(profileCopies[0].rows[0].name, 'Sync Lifecycle Updated');
+    assert.equal(profileCopies[1].rows[0].name, 'Sync Lifecycle Updated');
+    const completedProfileOperation = await pool.query(
+      `SELECT status, attempts, desired_state->>'name' AS desired_name
+         FROM app.business_sync_operations
+        WHERE tenant_id = $1 AND operation_type = 'business_profile'
+        ORDER BY created_at DESC LIMIT 1`,
+      [syncBusiness.id],
+    );
+    assert.equal(completedProfileOperation.rows[0]?.status, 'completed');
+    assert.equal(completedProfileOperation.rows[0]?.attempts, 1);
+    assert.equal(completedProfileOperation.rows[0]?.desired_name, 'Sync Lifecycle Updated');
+  
+    // Inject a real Registry PostgreSQL failure after the Tenant profile write.
+    await pool.query(`
+      CREATE OR REPLACE FUNCTION public.integration_fail_profile_mirror()
+      RETURNS trigger LANGUAGE plpgsql AS $function$
+      BEGIN
+        IF NEW.name = 'Sync Profile Failure Injected' THEN
+          RAISE EXCEPTION 'integration_profile_registry_failure' USING ERRCODE = 'P0001';
+        END IF;
+        RETURN NEW;
+      END $function$`);
+    await pool.query('CREATE TRIGGER integration_fail_profile_mirror BEFORE UPDATE ON public.businesses FOR EACH ROW EXECUTE FUNCTION public.integration_fail_profile_mirror()');
+    const failedProfileSync = await app.inject({
+      method: 'PATCH',
+      url: '/api/manage/' + syncToken + '/business',
+      headers: { cookie: ownerSessionCookie, 'content-type': 'application/json' },
+      payload: { name: 'Sync Profile Failure Injected' },
+    });
+    assert.equal(failedProfileSync.statusCode, 503);
+    const partialProfileCopies = await Promise.all([
+      pool.query('SELECT name FROM public.businesses WHERE id = $1', [syncBusiness.id]),
+      syncTenantDb.query('SELECT name FROM public.businesses WHERE id = $1', [syncBusiness.id]),
+    ]);
+    assert.equal(partialProfileCopies[0].rows[0].name, 'Sync Lifecycle Updated');
+    assert.equal(partialProfileCopies[1].rows[0].name, 'Sync Profile Failure Injected');
+    const failedProfileOperation = await pool.query(
+      `SELECT id, status, last_error_code FROM app.business_sync_operations
+        WHERE tenant_id = $1 AND operation_type = 'business_profile'
+        ORDER BY created_at DESC LIMIT 1`,
+      [syncBusiness.id],
+    );
+    assert.equal(failedProfileOperation.rows[0]?.status, 'needs_attention');
+    assert.equal(failedProfileOperation.rows[0]?.last_error_code, 'P0001');
+    await pool.query('DROP TRIGGER integration_fail_profile_mirror ON public.businesses');
+    await pool.query('DROP FUNCTION public.integration_fail_profile_mirror()');
+    const profileRecovery = await app.inject({
+      method: 'POST',
+      url: '/api/admin/business-sync-recovery/' + failedProfileOperation.rows[0].id + '/retry',
+      headers: adminHeaders,
+    });
+    assert.equal(profileRecovery.statusCode, 200);
+    const reconciledProfileCopies = await Promise.all([
+      pool.query('SELECT name FROM public.businesses WHERE id = $1', [syncBusiness.id]),
+      syncTenantDb.query('SELECT name FROM public.businesses WHERE id = $1', [syncBusiness.id]),
+    ]);
+    assert.equal(reconciledProfileCopies[0].rows[0].name, 'Sync Profile Failure Injected');
+    assert.equal(reconciledProfileCopies[1].rows[0].name, 'Sync Profile Failure Injected');
+  
+    await syncTenantDb.query(`
+      CREATE OR REPLACE FUNCTION public.integration_fail_status_mirror()
+      RETURNS trigger LANGUAGE plpgsql AS $function$
+      BEGIN
+        IF NEW.status = 'suspended' THEN
+          RAISE EXCEPTION 'integration_status_tenant_failure' USING ERRCODE = 'P0001';
+        END IF;
+        RETURN NEW;
+      END $function$`);
+    await syncTenantDb.query('CREATE TRIGGER integration_fail_status_mirror BEFORE UPDATE ON public.businesses FOR EACH ROW EXECUTE FUNCTION public.integration_fail_status_mirror()');
+    const failedStatusSync = await app.inject({
+      method: 'PATCH',
+      url: '/api/admin/businesses/' + syncBusiness.id + '/status',
+      headers: { ...adminHeaders, 'content-type': 'application/json' },
+      payload: { status: 'suspended', reason: 'integration failure injection' },
+    });
+    assert.equal(failedStatusSync.statusCode, 503);
+    const partialStatusCopies = await Promise.all([
+      pool.query('SELECT status FROM public.businesses WHERE id = $1', [syncBusiness.id]),
+      syncTenantDb.query('SELECT status FROM public.businesses WHERE id = $1', [syncBusiness.id]),
+    ]);
+    assert.equal(partialStatusCopies[0].rows[0].status, 'suspended');
+    assert.equal(partialStatusCopies[1].rows[0].status, 'active');
+    const failedStatusOperation = await pool.query(
+      `SELECT id, status FROM app.business_sync_operations
+        WHERE tenant_id = $1 AND operation_type = 'business_status'
+        ORDER BY created_at DESC LIMIT 1`,
+      [syncBusiness.id],
+    );
+    assert.equal(failedStatusOperation.rows[0]?.status, 'needs_attention');
+    await syncTenantDb.query('DROP TRIGGER integration_fail_status_mirror ON public.businesses');
+    await syncTenantDb.query('DROP FUNCTION public.integration_fail_status_mirror()');
+    const statusRecovery = await app.inject({
+      method: 'POST',
+      url: '/api/admin/business-sync-recovery/' + failedStatusOperation.rows[0].id + '/retry',
+      headers: adminHeaders,
+    });
+    assert.equal(statusRecovery.statusCode, 200);
+    const suspendedCopies = await Promise.all([
+      pool.query('SELECT status FROM public.businesses WHERE id = $1', [syncBusiness.id]),
+      syncTenantDb.query('SELECT status FROM public.businesses WHERE id = $1', [syncBusiness.id]),
+    ]);
+    assert.equal(suspendedCopies[0].rows[0].status, 'suspended');
+    assert.equal(suspendedCopies[1].rows[0].status, 'suspended');
+  
+    const reactivateSyncBusiness = await app.inject({
+      method: 'PATCH',
+      url: '/api/admin/businesses/' + syncBusiness.id + '/status',
+      headers: { ...adminHeaders, 'content-type': 'application/json' },
+      payload: { status: 'active' },
+    });
+    assert.equal(reactivateSyncBusiness.statusCode, 200);
+    const activeCopies = await Promise.all([
+      pool.query('SELECT status FROM public.businesses WHERE id = $1', [syncBusiness.id]),
+      syncTenantDb.query('SELECT status FROM public.businesses WHERE id = $1', [syncBusiness.id]),
+    ]);
+    assert.equal(activeCopies[0].rows[0].status, 'active');
+    assert.equal(activeCopies[1].rows[0].status, 'active');
+    const completedStatusOperations = await pool.query(
+      `SELECT count(*)::int AS n FROM app.business_sync_operations
+        WHERE tenant_id = $1 AND operation_type = 'business_status' AND status = 'completed'`,
+      [syncBusiness.id],
+    );
+    assert.equal(completedStatusOperations.rows[0].n, 2);
+  
+    const syncDomain = 'sync-' + randomUUID().replace(/-/g, '').slice(0, 12) + '.example.test';
+    await syncTenantDb.query(`
+      CREATE OR REPLACE FUNCTION public.integration_fail_domain_mirror()
+      RETURNS trigger LANGUAGE plpgsql AS $function$
+      BEGIN
+        IF NEW.domain LIKE 'sync-%' THEN
+          RAISE EXCEPTION 'integration_domain_tenant_failure' USING ERRCODE = 'P0001';
+        END IF;
+        RETURN NEW;
+      END $function$`);
+    await syncTenantDb.query('CREATE TRIGGER integration_fail_domain_mirror BEFORE INSERT OR UPDATE ON public.business_domains FOR EACH ROW EXECUTE FUNCTION public.integration_fail_domain_mirror()');
+    const failedDomainSync = await app.inject({
+      method: 'POST',
+      url: '/api/admin/businesses/' + syncBusiness.id + '/domains',
+      headers: { ...adminHeaders, 'content-type': 'application/json' },
+      payload: { domain: syncDomain },
+    });
+    assert.equal(failedDomainSync.statusCode, 503);
+    const partialDomainCopies = await Promise.all([
+      pool.query('SELECT domain FROM public.business_domains WHERE tenant_id = $1 AND domain = $2', [syncBusiness.id, syncDomain]),
+      syncTenantDb.query('SELECT domain FROM public.business_domains WHERE tenant_id = $1 AND domain = $2', [syncBusiness.id, syncDomain]),
+    ]);
+    assert.equal(partialDomainCopies[0].rowCount, 1);
+    assert.equal(partialDomainCopies[1].rowCount, 0);
+    const failedDomainOperation = await pool.query(
+      `SELECT id, status FROM app.business_sync_operations
+        WHERE tenant_id = $1 AND operation_type = 'business_domain'
+          AND resource_key = $2
+        ORDER BY created_at DESC LIMIT 1`,
+      [syncBusiness.id, 'business.domain:' + syncDomain],
+    );
+    assert.equal(failedDomainOperation.rows[0]?.status, 'needs_attention');
+    await syncTenantDb.query('DROP TRIGGER integration_fail_domain_mirror ON public.business_domains');
+    await syncTenantDb.query('DROP FUNCTION public.integration_fail_domain_mirror()');
+    const domainRecovery = await app.inject({
+      method: 'POST',
+      url: '/api/admin/business-sync-recovery/' + failedDomainOperation.rows[0].id + '/retry',
+      headers: adminHeaders,
+    });
+    assert.equal(domainRecovery.statusCode, 200);
+    const domainCopies = await Promise.all([
+      pool.query('SELECT is_verified, is_primary FROM public.business_domains WHERE tenant_id = $1 AND domain = $2', [syncBusiness.id, syncDomain]),
+      syncTenantDb.query('SELECT is_verified, is_primary FROM public.business_domains WHERE tenant_id = $1 AND domain = $2', [syncBusiness.id, syncDomain]),
+    ]);
+    assert.equal(domainCopies[0].rowCount, 1);
+    assert.equal(domainCopies[1].rowCount, 1);
+    assert.equal(domainCopies[0].rows[0].is_verified, false);
+    assert.equal(domainCopies[1].rows[0].is_verified, false);
+  
+    await syncTenantDb.query(
+      "CREATE OR REPLACE FUNCTION public.integration_fail_domain_delete() " +
+      "RETURNS trigger LANGUAGE plpgsql AS $function$ " +
+      "BEGIN RAISE EXCEPTION 'integration_domain_delete_failure' USING ERRCODE = 'P0001'; " +
+      "END $function$",
+    );
+    await syncTenantDb.query('CREATE TRIGGER integration_fail_domain_delete BEFORE DELETE ON public.business_domains FOR EACH ROW EXECUTE FUNCTION public.integration_fail_domain_delete()');
+    const failedDomainDelete = await app.inject({
+      method: 'DELETE',
+      url: '/api/admin/businesses/' + syncBusiness.id + '/domains/' + encodeURIComponent(syncDomain),
+      headers: adminHeaders,
+    });
+    assert.equal(failedDomainDelete.statusCode, 503);
+    const partialDomainDeleteCopies = await Promise.all([
+      pool.query('SELECT 1 FROM public.business_domains WHERE tenant_id = $1 AND domain = $2', [syncBusiness.id, syncDomain]),
+      syncTenantDb.query('SELECT 1 FROM public.business_domains WHERE tenant_id = $1 AND domain = $2', [syncBusiness.id, syncDomain]),
+    ]);
+    assert.equal(partialDomainDeleteCopies[0].rowCount, 0,
+      'Registry routing must be removed before the failed Tenant mirror deletion');
+    assert.equal(partialDomainDeleteCopies[1].rowCount, 1);
+    const failedDomainDeleteOperation = await pool.query(
+      `SELECT id, status FROM app.business_sync_operations
+        WHERE tenant_id = $1 AND operation_type = 'business_domain'
+          AND resource_key = $2
+        ORDER BY created_at DESC LIMIT 1`,
+      [syncBusiness.id, 'business.domain:' + syncDomain],
+    );
+    assert.equal(failedDomainDeleteOperation.rows[0]?.status, 'needs_attention');
+    await syncTenantDb.query('DROP TRIGGER integration_fail_domain_delete ON public.business_domains');
+    await syncTenantDb.query('DROP FUNCTION public.integration_fail_domain_delete()');
+    const domainDeleteRecovery = await app.inject({
+      method: 'POST',
+      url: '/api/admin/business-sync-recovery/' + failedDomainDeleteOperation.rows[0].id + '/retry',
+      headers: adminHeaders,
+    });
+    assert.equal(domainDeleteRecovery.statusCode, 200);
+    const deletedDomainCopies = await Promise.all([
+      pool.query('SELECT 1 FROM public.business_domains WHERE tenant_id = $1 AND domain = $2', [syncBusiness.id, syncDomain]),
+      syncTenantDb.query('SELECT 1 FROM public.business_domains WHERE tenant_id = $1 AND domain = $2', [syncBusiness.id, syncDomain]),
+    ]);
+    assert.equal(deletedDomainCopies[0].rowCount, 0);
+    assert.equal(deletedDomainCopies[1].rowCount, 0);
+  
+    const currentProfile = await syncTenantDb.query(
+      'SELECT name, phone, whatsapp_number, email, about_text, config FROM public.businesses WHERE id = $1',
+      [syncBusiness.id],
+    );
+    const recoveryDesiredState = {
+      name: 'Sync Lifecycle Recovered',
+      phone: currentProfile.rows[0].phone,
+      whatsapp_number: currentProfile.rows[0].whatsapp_number,
+      email: currentProfile.rows[0].email,
+      about_text: currentProfile.rows[0].about_text,
+      config: currentProfile.rows[0].config,
+    };
+    const recoveryOperation = await pool.query(
+      `INSERT INTO app.business_sync_operations
+         (tenant_id, operation_type, resource_key, desired_state, status, attempts, requested_by)
+       VALUES ($1, 'business_profile', 'business.profile', $2::jsonb, 'needs_attention', 1, 'integration-test')
+       RETURNING id`,
+      [syncBusiness.id, JSON.stringify(recoveryDesiredState)],
+    );
+    await pool.query(
+      `UPDATE app.business_sync_operations
+          SET status = 'running', lease_owner = $2,
+              lease_expires_at = now() + interval '5 minutes'
+        WHERE id = $1`,
+      [recoveryOperation.rows[0].id, randomUUID()],
+    );
+    const contendedRecoveryRetry = await app.inject({
+      method: 'POST',
+      url: '/api/admin/business-sync-recovery/' + recoveryOperation.rows[0].id + '/retry',
+      headers: adminHeaders,
+    });
+    assert.equal(contendedRecoveryRetry.statusCode, 409,
+      'a live recovery lease must prevent a concurrent Super Admin retry');
+    await pool.query(
+      `UPDATE app.business_sync_operations
+          SET lease_expires_at = now() - interval '1 second'
+        WHERE id = $1`,
+      [recoveryOperation.rows[0].id],
+    );
+    const recoveryRetry = await app.inject({
+      method: 'POST',
+      url: '/api/admin/business-sync-recovery/' + recoveryOperation.rows[0].id + '/retry',
+      headers: adminHeaders,
+    });
+    assert.equal(recoveryRetry.statusCode, 200,
+      'an expired recovery lease must be reclaimable by Super Admin');
+    const recoveredCopies = await Promise.all([
+      pool.query('SELECT name FROM public.businesses WHERE id = $1', [syncBusiness.id]),
+      syncTenantDb.query('SELECT name FROM public.businesses WHERE id = $1', [syncBusiness.id]),
+    ]);
+    assert.equal(recoveredCopies[0].rows[0].name, 'Sync Lifecycle Recovered');
+    assert.equal(recoveredCopies[1].rows[0].name, 'Sync Lifecycle Recovered');
+    const recoveryStatus = await pool.query(
+      'SELECT status, attempts FROM app.business_sync_operations WHERE id = $1',
+      [recoveryOperation.rows[0].id],
+    );
+    assert.equal(recoveryStatus.rows[0].status, 'completed');
+    assert.equal(recoveryStatus.rows[0].attempts, 2);
+  
+    const recoveryOverview = await app.inject({
+      method: 'GET', url: '/api/admin/business-sync-recovery', headers: adminHeaders,
+    });
+    assert.equal(recoveryOverview.statusCode, 200);
+    assert.ok(Array.isArray(recoveryOverview.json().operations));
+    assert.ok(Array.isArray(recoveryOverview.json().storage_mappings));
+    const syncBusinessMapping = recoveryOverview.json().storage_mappings.find(
+      (mapping: { tenant_id: string }) => mapping.tenant_id === syncBusiness!.id,
+    );
+    assert.equal(syncBusinessMapping, undefined,
+      'the recovery endpoint must omit healthy mapped assignments from its exception inventory');
+    const syncBusinessMappingState = await pool.query(
+      `SELECT mapping_status, storage_mode, server_id, target_id, mapping_source
+         FROM app.v_tenant_storage_recovery WHERE tenant_id = $1`,
+      [syncBusiness.id],
+    );
+    assert.equal(syncBusinessMappingState.rows[0]?.mapping_status, 'mapped');
+    assert.equal(syncBusinessMappingState.rows[0]?.storage_mode, 'dedicated');
+    assert.equal(syncBusinessMappingState.rows[0]?.server_id, 'primary');
+    assert.ok(syncBusinessMappingState.rows[0]?.target_id);
+    assert.equal(syncBusinessMappingState.rows[0]?.mapping_source, 'normalized');
+  
+    const strandedOperation = await pool.query(
+      `INSERT INTO app.business_sync_operations
+         (tenant_id, operation_type, resource_key, desired_state, status, requested_by)
+       VALUES ($1, 'business_profile', 'business.profile',
+         '{"name":"Manual Business Recovery","phone":null,"whatsapp_number":null,"email":null,"about_text":null,"config":{}}'::jsonb,
+         'needs_attention', 'integration-test')
+       RETURNING id`,
+      [manualBusinessId],
+    );
+    const failedRecoveryRetry = await app.inject({
+      method: 'POST',
+      url: '/api/admin/business-sync-recovery/' + strandedOperation.rows[0].id + '/retry',
+      headers: adminHeaders,
+    });
+    assert.equal(failedRecoveryRetry.statusCode, 503,
+      'recovery must retain an operation when its tenant mapping is missing');
+    const visibleRecovery = await app.inject({
+      method: 'GET', url: '/api/admin/business-sync-recovery', headers: adminHeaders,
+    });
+    assert.equal(visibleRecovery.statusCode, 200);
+    const strandedVisible = visibleRecovery.json().operations.find(
+      (operation: { id: string }) => operation.id === strandedOperation.rows[0].id,
+    );
+    assert.equal(strandedVisible?.status, 'needs_attention');
+    assert.ok(visibleRecovery.json().storage_mappings.some(
+      (mapping: { tenant_id: string; mapping_status: string }) =>
+        mapping.tenant_id === manualBusinessId && mapping.mapping_status === 'missing_mapping',
+    ), 'Super Admin recovery view must expose businesses without a tenant database mapping');
+    await pool.query('DELETE FROM app.business_sync_operations WHERE id = $1', [strandedOperation.rows[0].id]);
+  } finally {
+    await pool.query('DROP TRIGGER IF EXISTS integration_fail_profile_mirror ON public.businesses').catch(() => {});
+    await pool.query('DROP FUNCTION IF EXISTS public.integration_fail_profile_mirror()').catch(() => {});
+    if (syncTenantDb) {
+      await syncTenantDb.query('DROP TRIGGER IF EXISTS integration_fail_status_mirror ON public.businesses').catch(() => {});
+      await syncTenantDb.query('DROP FUNCTION IF EXISTS public.integration_fail_status_mirror()').catch(() => {});
+      await syncTenantDb.query('DROP TRIGGER IF EXISTS integration_fail_domain_mirror ON public.business_domains').catch(() => {});
+      await syncTenantDb.query('DROP FUNCTION IF EXISTS public.integration_fail_domain_mirror()').catch(() => {});
+      await syncTenantDb.query('DROP TRIGGER IF EXISTS integration_fail_domain_delete ON public.business_domains').catch(() => {});
+      await syncTenantDb.query('DROP FUNCTION IF EXISTS public.integration_fail_domain_delete()').catch(() => {});
+      await syncTenantDb.end().catch(() => {});
+    }
+    if (syncBusiness) {
+      await pool.query('DELETE FROM app.business_sync_operations WHERE tenant_id = $1', [syncBusiness.id]).catch(() => {});
+      await pool.query('DROP DATABASE IF EXISTS "' + syncBusiness.database.replace(/"/g, '""') + '" WITH (FORCE)').catch(() => {});
+      await pool.query('DELETE FROM public.businesses WHERE id = $1', [syncBusiness.id]).catch(() => {});
+    }
+  }
+}
 
 test('platform account lifecycle and independent marketing consents', async () => {
   const databaseUrl = 'postgres://postgres:postgres@localhost:5432/btime_registry_test';
-  process.env.APP_DATABASE_URL = databaseUrl;
+  const runtimeUrl = new URL(databaseUrl);
+  runtimeUrl.username = 'app_runtime';
+  runtimeUrl.password = 'integration-runtime-password';
+  // Keep the Registry admin URL and tenant runtime credentials separate for
+  // child-process maintenance scripts, which resolve tenant DBs via this key.
+  process.env.STORAGE_SERVER_PRIMARY_DATABASE_URL = runtimeUrl.toString();
+  process.env.APP_DATABASE_URL = runtimeUrl.toString();
   process.env.SUPERADMIN_DATABASE_URL = databaseUrl;
   process.env.DATABASE_ADMIN_URL = databaseUrl;
   process.env.MEDIA_BASE_URL = 'http://localhost:3000';
@@ -39,10 +533,25 @@ test('platform account lifecycle and independent marketing consents', async () =
     return new Response(null, { status: 201 });
   }) as typeof fetch;
 
-  const [{ buildServer }, pgModule] = await Promise.all([
-    import('../src/server'),
-    import('pg'),
-  ]);
+  const pgModule = await import('pg');
+  const roleSetup = new pgModule.default.Client({ connectionString: databaseUrl });
+  try {
+    await roleSetup.connect();
+    await roleSetup.query(`DO $role_setup$
+      BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_runtime') THEN
+          CREATE ROLE app_runtime LOGIN;
+        END IF;
+      END
+      $role_setup$`);
+    await roleSetup.query(`ALTER ROLE app_runtime WITH LOGIN PASSWORD 'integration-runtime-password'
+      NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS`);
+  } finally {
+    await roleSetup.end().catch(() => {});
+  }
+  const { buildServer } = await import('../src/server');
+  const { storage } = await import('../src/storage');
+  const originalStorageRemove = storage.remove;
   const Pool = pgModule.default.Pool;
   const pool = new Pool({ connectionString: databaseUrl });
   let inventoryAccountId: string | null = null;
@@ -72,7 +581,40 @@ test('platform account lifecycle and independent marketing consents', async () =
 
   try {
     app = await buildServer();
+    // This long lifecycle integration test exercises many independent API calls.
+    // Give each injected request its own synthetic client IP so the production
+    // per-IP abuse limiter does not make unrelated assertions order-dependent.
+    // Rate-limit behavior is covered separately; this changes test traffic only.
+    const originalInject = app.inject.bind(app);
+    let integrationRequestIp = 1;
+    Object.defineProperty(app, 'inject', {
+      configurable: true,
+      value: (options: any) => {
+        const n = integrationRequestIp++;
+        const remoteAddress = `10.${Math.floor((n - 1) / 65025) % 256}.${Math.floor(((n - 1) % 65025) / 255)}.${((n - 1) % 255) + 1}`;
+        return originalInject({ ...options, remoteAddress });
+      },
+    });
     await app.ready();
+
+    // The owner provisioning function now follows the persisted administrator
+    // default. Configure the disposable Registry's primary server and set an
+    // explicit Dedicated policy before exercising the legacy owner lifecycle.
+    const storageAdminHeaders = { authorization: `Bearer ${process.env.SUPERADMIN_API_TOKEN}` };
+    const primaryStorageServer = await app.inject({
+      method: 'POST',
+      url: '/api/admin/storage/servers',
+      headers: storageAdminHeaders,
+      payload: { server_id: 'primary', display_name: 'CI Primary PostgreSQL', provider: 'postgres' },
+    });
+    assert.equal(primaryStorageServer.statusCode, 200, primaryStorageServer.body);
+    const dedicatedStorageDefault = await app.inject({
+      method: 'PUT',
+      url: '/api/admin/storage/default-policy',
+      headers: storageAdminHeaders,
+      payload: { default_mode: 'dedicated', default_server_id: 'primary', default_shared_target_id: null },
+    });
+    assert.equal(dedicatedStorageDefault.statusCode, 200, dedicatedStorageDefault.body);
 
     const dispatchEventConstraint = await pool.query(
       `SELECT pg_get_constraintdef(oid) AS definition
@@ -324,6 +866,16 @@ test('platform account lifecycle and independent marketing consents', async () =
         { name: 'Integration Test Business', slug: businessSlug, storefront_language: 'en' },
       );
       assert.match(provisioned.database, /^biz_[a-f0-9]{24}$/);
+      const ownerStorageAssignment = await pool.query(
+        `SELECT a.storage_mode, t.server_id, t.database_name
+           FROM app.tenant_storage_assignments a
+           JOIN app.storage_targets t ON t.target_id = a.target_id
+          WHERE a.tenant_id = $1`,
+        [provisioned.id],
+      );
+      assert.equal(ownerStorageAssignment.rows[0]?.storage_mode, 'dedicated');
+      assert.equal(ownerStorageAssignment.rows[0]?.server_id, 'primary');
+      assert.equal(ownerStorageAssignment.rows[0]?.database_name, provisioned.database);
       assert.equal(provisioned.slug, businessSlug);
       const ownerAccountAccess = await app.inject({ method: 'GET', url: '/api/auth/account-access', headers: { cookie: sessionCookie } });
       assert.equal(ownerAccountAccess.statusCode, 200, 'self-registered business owners can access their account');
@@ -419,10 +971,10 @@ test('platform account lifecycle and independent marketing consents', async () =
           'newly provisioned tenants must receive provider accounting and appointment version snapshot migrations');
         const tenantMigrationLedger = await tenantDb.query(
           `SELECT version FROM public.tenant_schema_migrations
-            WHERE version IN ('tenant-053-provider-run-id.sql', 'tenant-054-provider-refund-accounting.sql', 'tenant-055-disable-whatsapp-business-settings.sql', 'tenant-056-provider-event-monthly-periods.sql', 'tenant-057-communication-appointment-start-snapshot.sql', 'tenant-058-communication-appointment-updated-at-snapshot.sql', 'tenant-059-customer-reviews.sql', 'tenant-060-business-activity-analytics.sql', 'tenant-061-crm-calendar-independent.sql', 'tenant-062-service-whatsapp-crm-mode.sql', 'tenant-063-appointment-customer-name-pii.sql', 'tenant-064-appointment-reminder-lead.sql', 'tenant-065-communication-outbox-scheduled-dispatch.sql')`,
+            WHERE version IN ('tenant-053-provider-run-id.sql', 'tenant-054-provider-refund-accounting.sql', 'tenant-055-disable-whatsapp-business-settings.sql', 'tenant-056-provider-event-monthly-periods.sql', 'tenant-057-communication-appointment-start-snapshot.sql', 'tenant-058-communication-appointment-updated-at-snapshot.sql', 'tenant-059-customer-reviews.sql', 'tenant-060-business-activity-analytics.sql', 'tenant-061-crm-calendar-independent.sql', 'tenant-062-service-whatsapp-crm-mode.sql', 'tenant-063-appointment-customer-name-pii.sql', 'tenant-064-appointment-reminder-lead.sql', 'tenant-065-communication-outbox-scheduled-dispatch.sql', 'tenant-066-appointment-buffer-snapshot.sql', 'tenant-067-appointment-overlap-tenant-scope.sql')`,
         );
-        assert.equal(tenantMigrationLedger.rowCount, 13,
-          'new tenant provisioning must record communication snapshots, reviews, analytics, CRM/calendar separation, service contact modes and appointment PII storage');
+        assert.equal(tenantMigrationLedger.rowCount, 15,
+          'new tenant provisioning must record communication snapshots, reviews, analytics, CRM/calendar separation, service contact modes, appointment PII, buffer snapshots and tenant-aware overlap');
         const serviceContactDefaults = await tenantDb.query(
           "SELECT config #>> '{contact_options,services,whatsapp_enabled}' AS whatsapp_enabled, config #>> '{contact_options,services,crm_enabled}' AS crm_enabled FROM public.businesses WHERE id = $1",
           [provisioned.id],
@@ -671,18 +1223,52 @@ test('platform account lifecycle and independent marketing consents', async () =
             WHERE tenant_id = $1`,
           [provisionedTenantId],
         );
+        await pool.query(
+          `UPDATE public.businesses SET status = 'active' WHERE id = $1`,
+          [provisionedTenantId],
+        );
+        const reminderAuthorization = await pool.query(
+          `SELECT b.status, e.enabled AS sms_entitled,
+                  app.is_tenant_subscription_accessible(b.id) AS subscription_accessible
+             FROM public.businesses b
+             LEFT JOIN public.platform_channel_entitlements e
+               ON e.tenant_id = b.id AND e.channel = 'sms'
+            WHERE b.id = $1`,
+          [provisionedTenantId],
+        );
+        assert.deepEqual(
+          reminderAuthorization.rows[0],
+          { status: 'active', sms_entitled: true, subscription_accessible: true },
+          'reminder fixture must have an active business, SMS entitlement and accessible subscription',
+        );
 
         // Exercise reminder creation, idempotency, rescheduling and cancellation
         // directly, without waking the background Relay in this disposable test.
         const { withTenant } = await import('../src/db');
         const { scheduleAppointmentReminder } = await import('../src/appointmentReminderScheduling');
-        const { supersedePendingAppointmentCommunicationsBestEffort } = await import('../src/communicationOutbox');
-        const { encryptCustomerPii: encryptReminderCustomerPii } = await import('../src/customerPiiCrypto');
-        const reminderStart = new Date(Date.now() + 4 * 60 * 60 * 1000);
+        const { supersedePendingAppointmentCommunicationsBestEffort, hasCommunicationEntitlement, isAppointmentCommunicationDateEligible } = await import('../src/communicationOutbox');
+        const {
+          encryptCustomerPii: encryptReminderCustomerPii,
+          decryptCustomerPii: decryptReminderCustomerPii,
+        } = await import('../src/customerPiiCrypto');
+        const { normalizeILPhone: normalizeReminderPhone } = await import('../src/util');
+        const { buildAppointmentSms: buildReminderSms } = await import('../src/smsTemplates');
+        // Keep the test appointment beyond the maximum supported lead time so it is scheduled, not immediately due.
+        const reminderStart = new Date(Date.now() + 8 * 60 * 60 * 1000);
         const reminderAppointmentId = await withTenant(provisioned!.id, async (db) => {
           await db.query(
-            "UPDATE public.customer_communication_preferences SET enabled = true WHERE tenant_id = app.current_tenant_id() AND event_type = 'appointment_reminder'",
+            `INSERT INTO public.customer_communication_preferences
+               (tenant_id, event_type, channel, enabled, reminder_lead_minutes)
+             VALUES (app.current_tenant_id(), 'appointment_reminder', 'sms', true, NULL)
+             ON CONFLICT (tenant_id, event_type) DO UPDATE
+               SET channel = 'sms', enabled = true, reminder_lead_minutes = NULL`,
           );
+          const reminderPreference = await db.query(
+            `SELECT channel, enabled, reminder_lead_minutes
+               FROM public.customer_communication_preferences
+              WHERE tenant_id = app.current_tenant_id() AND event_type = 'appointment_reminder'`,
+          );
+          assert.deepEqual(reminderPreference.rows[0], { channel: 'sms', enabled: true, reminder_lead_minutes: null });
           assert.equal(await scheduleAppointmentReminder(db, provisioned!.id, noPhoneAppointment.rows[0].id), false,
             'appointments without a phone number must not receive reminders');
           const nearStart = new Date(Date.now() + 60 * 60 * 1000);
@@ -708,6 +1294,61 @@ test('platform account lifecycle and independent marketing consents', async () =
              reminderStart, new Date(reminderStart.getTime() + 30 * 60 * 1000)],
           );
           const appointmentId = inserted.rows[0].id as string;
+          const reminderAppointmentState = await db.query(
+            `SELECT a.status, a.start_at > now() AS is_future,
+                    a.start_at > now() + interval '240 minutes' AS outside_max_lead,
+                    a.customer_phone_encrypted, p.enabled AS reminder_enabled,
+                    p.channel, p.reminder_lead_minutes
+               FROM public.appointments a
+               JOIN public.customer_communication_preferences p
+                 ON p.tenant_id = app.current_tenant_id() AND p.event_type = 'appointment_reminder'
+              WHERE a.id = $1 AND a.tenant_id = app.current_tenant_id()`,
+            [appointmentId],
+          );
+          assert.equal(reminderAppointmentState.rows[0]?.status, 'reserved');
+          assert.equal(reminderAppointmentState.rows[0]?.is_future, true);
+          assert.equal(reminderAppointmentState.rows[0]?.outside_max_lead, true);
+          assert.equal(reminderAppointmentState.rows[0]?.reminder_enabled, true);
+          assert.equal(reminderAppointmentState.rows[0]?.channel, 'sms');
+          const reminderPhone = decryptReminderCustomerPii(
+            provisioned!.id, 'appointments', 'customer_phone',
+            reminderAppointmentState.rows[0]?.customer_phone_encrypted,
+          );
+          assert.equal(reminderPhone, '+972501234567');
+          assert.equal(normalizeReminderPhone(reminderPhone!), '+972501234567');
+          const reminderSms = buildReminderSms('appointment_reminder', {
+            language: 'ru', businessName: 'Integration Business', serviceName: 'Reminder integration',
+            localDate: '31/12/2026', localTime: '20:00',
+          });
+          assert.ok(Number.isInteger(reminderSms.length.units) && reminderSms.length.units > 0);
+          assert.equal(
+            await isAppointmentCommunicationDateEligible(db, appointmentId, 'appointment_reminder'),
+            true,
+            'reminder appointment must pass the exact Outbox future-date eligibility query',
+          );
+          // SMS is disabled by default for newly provisioned businesses; explicitly
+          // grant it in this isolated fixture, as a Super Admin would in production.
+          await pool.query(
+            `UPDATE public.platform_channel_entitlements
+                SET enabled = true, updated_at = now()
+              WHERE tenant_id = $1 AND channel = 'sms'`,
+            [provisioned!.id],
+          );
+          const { queryRegistryWithRetry: queryReminderRegistry } = await import('../src/db');
+          const registryEntitlementDiagnostic = await queryReminderRegistry(
+            'SELECT app.has_tenant_channel_entitlement($1, $2) AS entitled',
+            [provisioned!.id, 'sms'],
+          );
+          assert.equal(
+            registryEntitlementDiagnostic.rows[0]?.entitled,
+            true,
+            'runtime Registry role must be able to call the RLS-safe entitlement lookup',
+          );
+          assert.equal(
+            await hasCommunicationEntitlement(provisioned!.id, 'sms'),
+            true,
+            'the exact Registry entitlement lookup used by the Outbox must authorize SMS',
+          );
           assert.equal(await scheduleAppointmentReminder(db, provisioned!.id, appointmentId), true);
           assert.equal(await scheduleAppointmentReminder(db, provisioned!.id, appointmentId), false,
             'retries for the same appointment start must not create duplicate reminder Outbox rows');
@@ -1946,12 +2587,12 @@ test('platform account lifecycle and independent marketing consents', async () =
           [provisioned.id, customerAppointment.rows[0].id, customerTokenHash, customerEnd],
         );
         await tenantDb.query(
-          "UPDATE public.appointments SET start_at = start_at + interval '15 minutes', end_at = end_at + interval '15 minutes' WHERE id = $1",
-          [customerAppointment.rows[0].id],
+          "UPDATE public.appointments SET start_at = start_at + interval '15 minutes', end_at = end_at + interval '15 minutes' WHERE tenant_id = $1 AND id = $2",
+          [provisioned.id, customerAppointment.rows[0].id],
         );
         const accessAfterReschedule = await tenantDb.query(
-          'SELECT revoked_at FROM public.customer_appointment_access WHERE appointment_id = $1',
-          [customerAppointment.rows[0].id],
+          'SELECT revoked_at FROM public.customer_appointment_access WHERE tenant_id = $1 AND appointment_id = $2',
+          [provisioned.id, customerAppointment.rows[0].id],
         );
         assert.equal(accessAfterReschedule.rows[0].revoked_at, null,
           'rescheduling must keep the same customer appointment link active');
@@ -2647,9 +3288,24 @@ test('platform account lifecycle and independent marketing consents', async () =
         });
         assert.equal(publicManagementAfterUpdate.statusCode, 200,
           'the same personal link must remain active after rescheduling without SMS: ' + publicManagementAfterUpdate.body);
+        const publicAccessLifecycle = await tenantDb.query(
+          `SELECT c.revoked_at, c.expires_at, a.end_at
+             FROM public.customer_appointment_access c
+             JOIN public.appointments a ON a.tenant_id = c.tenant_id AND a.id = c.appointment_id
+            WHERE c.tenant_id = $1 AND c.token_hash = $2`,
+          [provisioned.id, createHash('sha256').update(publicManagementToken!, 'utf8').digest('hex')],
+        );
+        assert.equal(publicAccessLifecycle.rowCount, 1);
+        assert.equal(publicAccessLifecycle.rows[0].revoked_at, null,
+          'customer self-rescheduling must not revoke the active management token');
+        assert.equal(
+          new Date(publicAccessLifecycle.rows[0].expires_at).getTime(),
+          new Date(publicAccessLifecycle.rows[0].end_at).getTime() + 90 * 24 * 60 * 60 * 1000,
+          'customer self-rescheduling must extend the active token to 90 days after the new appointment end',
+        );
         const publicAccess = await tenantDb.query(
-          'SELECT appointment_id FROM public.customer_appointment_access WHERE token_hash = $1',
-          [createHash('sha256').update(publicManagementToken!, 'utf8').digest('hex')],
+          'SELECT appointment_id FROM public.customer_appointment_access WHERE tenant_id = $1 AND token_hash = $2',
+          [provisioned.id, createHash('sha256').update(publicManagementToken!, 'utf8').digest('hex')],
         );
         assert.equal(publicAccess.rowCount, 1, 'personal link token must be stored independently of SMS');
         const publicBookingLeadLink = await tenantDb.query('SELECT lead_id FROM public.appointments WHERE id = $1', [publicAccess.rows[0].appointment_id]);
@@ -3391,6 +4047,21 @@ test('platform account lifecycle and independent marketing consents', async () =
           payload: { start_at: sellerRescheduleAt },
         });
         assert.equal(sellerReschedule.statusCode, 200, sellerReschedule.body);
+        const sellerAccessAfterReschedule = await tenantDb.query(
+          `SELECT c.revoked_at, c.expires_at, a.end_at
+             FROM public.customer_appointment_access c
+             JOIN public.appointments a ON a.tenant_id = c.tenant_id AND a.id = c.appointment_id
+            WHERE c.tenant_id = $1 AND c.appointment_id = $2`,
+          [provisioned.id, sellerLifecycle.id],
+        );
+        assert.equal(sellerAccessAfterReschedule.rowCount, 1);
+        assert.equal(sellerAccessAfterReschedule.rows[0].revoked_at, null,
+          'seller rescheduling must keep the existing customer management token active');
+        assert.equal(
+          new Date(sellerAccessAfterReschedule.rows[0].expires_at).getTime(),
+          new Date(sellerAccessAfterReschedule.rows[0].end_at).getTime() + 90 * 24 * 60 * 60 * 1000,
+          'seller rescheduling must extend the active token to 90 days after the new appointment end',
+        );
         const sellerCancel = await app.inject({
           method: 'PATCH',
           url: `/api/manage/${permanentToken}/appointments/${sellerLifecycle.id}`,
@@ -3398,6 +4069,19 @@ test('platform account lifecycle and independent marketing consents', async () =
           payload: { status: 'cancelled' },
         });
         assert.equal(sellerCancel.statusCode, 200, sellerCancel.body);
+        const sellerAccessAfterCancel = await tenantDb.query(
+          'SELECT revoked_at FROM public.customer_appointment_access WHERE tenant_id = $1 AND appointment_id = $2',
+          [provisioned.id, sellerLifecycle.id],
+        );
+        assert.ok(sellerAccessAfterCancel.rows[0]?.revoked_at,
+          'seller cancellation must revoke the customer management token');
+        const revokedSellerLinkUpdate = await app.inject({
+          method: 'POST',
+          url: `/api/biz/${provisioned.slug}/customer-appointments/${sellerLifecycle.token}/update`,
+          payload: { start_at: new Date(Date.now() + 47 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) + 'T14:30' },
+        });
+        assert.equal(revokedSellerLinkUpdate.statusCode, 404,
+          'a revoked appointment token must not be revived by a self-reschedule attempt');
         assert.equal(await smsOutboxCount(sellerLifecycle.id), 0,
           'seller update and cancellation must not require an SMS entitlement or create SMS previews');
 
@@ -3617,7 +4301,7 @@ test('platform account lifecycle and independent marketing consents', async () =
              (tenant_id, customer_phone, service_ids, service_names, preferred_date, status, updated_at)
            VALUES ($1, '+972501234567', ARRAY[$2::uuid], ARRAY['Expired service'], (now() - interval '3 days')::date, 'closed', now() - interval '3 days')
            RETURNING id`,
-          [provisioned.id, randomUUID()],
+          [provisioned.id, service60BufferId],
         );
         const expiredWaitlistId = expiredWaitlist.rows[0].id as string;
         for (const [targetType, targetId] of [
@@ -3757,9 +4441,11 @@ test('platform account lifecycle and independent marketing consents', async () =
         await tenantDb.end();
       }
       const registryState = await pool.query(
-        `SELECT b.status, s.status AS subscription_status, s.trial_ends_at, td.database_name
+        `SELECT b.status, s.status AS subscription_status, s.trial_ends_at,
+                t.database_name, a.storage_mode, t.server_id
            FROM public.businesses b
-           JOIN app.tenant_databases td ON td.tenant_id = b.id
+           JOIN app.tenant_storage_assignments a ON a.tenant_id = b.id
+           JOIN app.storage_targets t ON t.target_id = a.target_id
            JOIN public.platform_subscriptions s ON s.tenant_id = b.id
           WHERE b.id = $1`,
         [provisioned.id],
@@ -3768,6 +4454,8 @@ test('platform account lifecycle and independent marketing consents', async () =
       assert.equal(registryState.rows[0].status, 'active');
       assert.equal(registryState.rows[0].subscription_status, 'trialing');
       assert.equal(registryState.rows[0].database_name, provisioned.database);
+      assert.equal(registryState.rows[0].storage_mode, 'dedicated');
+      assert.equal(registryState.rows[0].server_id, 'primary');
       assert.ok(new Date(registryState.rows[0].trial_ends_at).getTime() > Date.now());
       await assert.rejects(
         provisionBusinessForOwner({ id: userId, email, phone: '+972501234567' }, { name: 'Duplicate Business', slug: `duplicate-${businessSlug}`, storefront_language: 'he' }),
@@ -3827,6 +4515,8 @@ test('platform account lifecycle and independent marketing consents', async () =
     } finally {
       if (provisioned) {
         await pool.query(`DROP DATABASE IF EXISTS "${provisioned.database}" WITH (FORCE)`).catch(() => {});
+        await pool.query('DELETE FROM app.tenant_storage_assignments WHERE tenant_id = $1', [provisioned.id]).catch(() => {});
+        await pool.query('DELETE FROM app.storage_targets WHERE database_name = $1 AND server_id = $2', [provisioned.database, 'primary']).catch(() => {});
         await pool.query('DELETE FROM public.businesses WHERE id = $1', [provisioned.id]).catch(() => {});
       }
     }
@@ -3984,6 +4674,18 @@ test('platform account lifecycle and independent marketing consents', async () =
       assert.equal(statusAfterPlanAssignment.rows[0].status, 'active');
       assert.equal(statusAfterPlanAssignment.rows[0].plan_code, 'plus',
         'changing subscription status without a plan must preserve the assigned Plus plan');
+      await runBusinessSyncRecoveryIntegration({
+        app: app!,
+        pool,
+        pgModule,
+        adminHeaders,
+        ownerSessionCookie,
+        userId,
+        email,
+        manualBusinessId,
+        databaseUrl,
+      });
+
       const legacyManagementToken = randomBytes(32).toString('base64url');
       const legacyManagementHash = createHash('sha256').update(legacyManagementToken, 'utf8').digest();
       await pool.query(
@@ -4244,6 +4946,8 @@ test('platform account lifecycle and independent marketing consents', async () =
       assert.ok(registryResourcesBefore.rows[0].entitlements > 0);
 
       const { encryptGoogleToken } = await import('../src/googleCalendarService');
+      const deletionMediaAssetId = randomUUID();
+      const deletionMediaStorageKey = `${manualBusinessId}/${deletionMediaAssetId}.jpg`;
       const googleTenant = new pgModule.default.Client({
         connectionString: databaseUrl.replace(/\/[^/]*$/, `/${manualDatabase}`),
       });
@@ -4255,6 +4959,12 @@ test('platform account lifecycle and independent marketing consents', async () =
               access_token_expires_at, calendar_id, connected_at)
            VALUES ($1, 'owner@example.test', $2, $3, now() + interval '1 hour', 'primary', now())`,
           [manualBusinessId, encryptGoogleToken('integration-access-token'), encryptGoogleToken('integration-refresh-token')],
+        );
+        await googleTenant.query(
+          `INSERT INTO public.media_assets
+             (tenant_id, storage_key, original_filename, mime_type, size_bytes, width, height)
+           VALUES ($1, $2, 'deletion-fixture.jpg', 'image/jpeg', 1024, 24, 24)`,
+          [manualBusinessId, deletionMediaStorageKey],
         );
       } finally {
         await googleTenant.end();
@@ -4276,6 +4986,21 @@ test('platform account lifecycle and independent marketing consents', async () =
       });
       assert.equal(approval.statusCode, 200);
 
+      const approvedDeletionHistory = await app.inject({
+        method: 'GET',
+        url: '/api/admin/deletion-requests',
+        headers: adminHeaders,
+      });
+      assert.equal(approvedDeletionHistory.statusCode, 200);
+      const approvedDeletionEntry = approvedDeletionHistory.json().requests.find(
+        (entry: any) => entry.id === deletionRequestId,
+      );
+      assert.equal(approvedDeletionEntry?.status, 'approved');
+      assert.equal(approvedDeletionEntry?.storage_mode, 'dedicated');
+      assert.equal(approvedDeletionEntry?.storage_server_id, 'primary');
+      assert.equal(approvedDeletionEntry?.storage_database_name, manualDatabase,
+        'Super Admin deletion view must identify the actual Dedicated database before execution');
+
       const deletionLockClient = new pgModule.default.Client({ connectionString: databaseUrl });
       await deletionLockClient.connect();
       try {
@@ -4284,6 +5009,7 @@ test('platform account lifecycle and independent marketing consents', async () =
           [deletionRequestId],
         );
         const concurrentDeletion = await app.inject({
+          remoteAddress: '127.0.0.2',
           method: 'POST',
           url: `/api/admin/deletion-requests/${deletionRequestId}/execute`,
           headers: { ...adminHeaders, 'content-type': 'application/json' },
@@ -4299,6 +5025,7 @@ test('platform account lifecycle and independent marketing consents', async () =
       }
 
       const blockedDeletion = await app.inject({
+          remoteAddress: '127.0.0.3',
         method: 'POST',
         url: `/api/admin/deletion-requests/${deletionRequestId}/execute`,
         headers: adminHeaders,
@@ -4407,11 +5134,27 @@ test('platform account lifecycle and independent marketing consents', async () =
       const originalFetch = globalThis.fetch;
       let revokedGoogleToken: string | null = null;
       let googleRevocationCount = 0;
+      let manifestWasPersistedBeforeGoogleRevoke = false;
       globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
         if (String(input) === 'https://oauth2.googleapis.com/revoke') {
           googleRevocationCount++;
           revokedGoogleToken = new URLSearchParams(String(init?.body ?? '')).get('token');
-          return new Response(null, { status: 200 });
+          const deletionState = await pool.query(
+            'SELECT storage_operation_id FROM public.business_deletion_requests WHERE id = $1',
+            [deletionRequestId],
+          );
+          const operationState = deletionState.rows[0]?.storage_operation_id
+            ? await pool.query(
+                'SELECT target_snapshot FROM app.storage_operations WHERE operation_id = $1',
+                [deletionState.rows[0].storage_operation_id],
+              )
+            : null;
+          manifestWasPersistedBeforeGoogleRevoke = Array.isArray(
+            operationState?.rows[0]?.target_snapshot?.media_manifest,
+          );
+          // Google treats a repeated revoke of an already-revoked token as HTTP 400;
+          // the deletion saga deliberately accepts that idempotent retry response.
+          return new Response(null, { status: googleRevocationCount === 1 ? 500 : googleRevocationCount === 2 ? 200 : 400 });
         }
         return originalFetch(input, init);
       }) as typeof fetch;
@@ -4419,6 +5162,7 @@ test('platform account lifecycle and independent marketing consents', async () =
       let executedDeletion: Awaited<ReturnType<typeof app.inject>>;
       try {
         blockedByCommunication = await app.inject({
+          remoteAddress: '127.0.0.4',
           method: 'POST',
           url: `/api/admin/deletion-requests/${deletionRequestId}/execute`,
           headers: { ...adminHeaders, 'content-type': 'application/json' },
@@ -4459,7 +5203,10 @@ test('platform account lifecycle and independent marketing consents', async () =
           await reservationCleanupTenant.end();
         }
         const blockedByOrphanLedger = await app.inject({
+          remoteAddress: '127.0.0.5',
           method: 'POST',
+          // Use a fresh test client IP so the global per-IP limiter does not mask
+          // the deletion preflight behavior this assertion is intended to verify.
           url: `/api/admin/deletion-requests/${deletionRequestId}/execute`,
           headers: { ...adminHeaders, 'content-type': 'application/json' },
           payload: { backupVerified: true, backupReference: 'railway-backup-orphan-ledger' },
@@ -4493,6 +5240,7 @@ test('platform account lifecycle and independent marketing consents', async () =
           await reservationRestoreTenant.end();
         }
         const blockedByTenantReservation = await app.inject({
+          remoteAddress: '127.0.0.6',
           method: 'POST',
           url: `/api/admin/deletion-requests/${deletionRequestId}/execute`,
           headers: { ...adminHeaders, 'content-type': 'application/json' },
@@ -4522,30 +5270,141 @@ test('platform account lifecycle and independent marketing consents', async () =
         } finally {
           await reservationFinalTenant.end();
         }
-        executedDeletion = await app.inject({
+        const failedGoogleRevocation = await app.inject({
+          remoteAddress: '127.0.0.7',
+          method: 'POST',
+          url: '/api/admin/deletion-requests/' + deletionRequestId + '/execute',
+          headers: { ...adminHeaders, 'content-type': 'application/json' },
+          payload: { backupVerified: true, backupReference: 'railway-backup-google-revoke-failure' },
+        });
+        assert.equal(failedGoogleRevocation.statusCode, 502,
+          'a failed Google Calendar revoke must stop before deleting media or tenant data');
+        const googleFailureState = await pool.query(
+          `SELECT so.status, so.target_snapshot
+             FROM app.storage_operations so
+             JOIN public.business_deletion_requests dr ON dr.storage_operation_id = so.operation_id
+            WHERE dr.id = $1`,
+          [deletionRequestId],
+        );
+        assert.equal(googleFailureState.rows[0]?.status, 'failed');
+        assert.ok(Array.isArray(googleFailureState.rows[0]?.target_snapshot?.media_manifest));
+        assert.equal((await pool.query(
+          'SELECT 1 FROM pg_database WHERE datname = $1', [manualDatabase],
+        )).rowCount, 1, 'Google revoke failure must leave the Dedicated database intact');
+
+        const removedStorageBatches: string[][] = [];
+        const mockRemovedStorageObjects = new Set<string>();
+        storage.remove = async (keys: string[]) => {
+          removedStorageBatches.push([...keys]);
+          if (removedStorageBatches.length === 1) {
+            // Simulate S3 partial success: the first object is already gone when
+            // the batch reports failure. The retry must safely include it again.
+            if (keys[0]) mockRemovedStorageObjects.add(keys[0]);
+            throw new Error('integration_storage_partial_failure_after_one_object');
+          }
+          for (const key of keys) mockRemovedStorageObjects.add(key);
+        };
+        const partialMediaDeletion = await app.inject({
+          remoteAddress: '127.0.0.8',
           method: 'POST',
           url: `/api/admin/deletion-requests/${deletionRequestId}/execute`,
           headers: { ...adminHeaders, 'content-type': 'application/json' },
           payload: { backupVerified: true, backupReference: 'railway-backup-integration-001' },
         });
+        assert.equal(partialMediaDeletion.statusCode, 500,
+          'a partial external media deletion failure must leave the request recoverable');
+        assert.equal(removedStorageBatches.length, 1);
+        const failedMediaOperation = await pool.query(
+          `SELECT so.status, so.target_snapshot
+             FROM app.storage_operations so
+             JOIN public.business_deletion_requests dr ON dr.storage_operation_id = so.operation_id
+            WHERE dr.id = $1`,
+          [deletionRequestId],
+        );
+        assert.equal(failedMediaOperation.rows[0]?.status, 'failed');
+        const frozenBeforeRetry = failedMediaOperation.rows[0]?.target_snapshot?.media_manifest;
+        assert.deepEqual(
+          [...(frozenBeforeRetry ?? [])].sort(),
+          [deletionMediaStorageKey, deletionMediaStorageKey.replace(/\.jpg$/, '.og.jpg')].sort(),
+          'the immutable manifest must include the original media object and generated OG variant',
+        );
+
+        executedDeletion = await app.inject({
+          remoteAddress: '127.0.0.9',
+          method: 'POST',
+          url: `/api/admin/deletion-requests/${deletionRequestId}/execute`,
+          headers: { ...adminHeaders, 'content-type': 'application/json' },
+          payload: { backupVerified: true, backupReference: 'railway-backup-integration-retry-001' },
+        });
+        assert.equal(removedStorageBatches.length, 2,
+          'retry must reattempt the frozen manifest after partial external deletion');
+        assert.deepEqual(removedStorageBatches[1], removedStorageBatches[0],
+          'retry must reuse the exact immutable object list, including objects partially removed before failure');
+        assert.ok(mockRemovedStorageObjects.has(deletionMediaStorageKey));
+        assert.ok(mockRemovedStorageObjects.has(deletionMediaStorageKey.replace(/\.jpg$/, '.og.jpg')));
       } finally {
         globalThis.fetch = originalFetch;
       }
       assert.equal(executedDeletion.statusCode, 200);
       assert.equal(revokedGoogleToken, 'integration-refresh-token',
         'business deletion must revoke its Google OAuth refresh token before dropping the tenant database');
-      assert.equal(googleRevocationCount, 1,
-        'a deletion blocked by unresolved communications must not revoke Google Calendar before the business is actually deleted');
+      assert.equal(googleRevocationCount, 3,
+        'a retry after media cleanup failure must tolerate Google reporting that the token was already revoked');
+      assert.equal(manifestWasPersistedBeforeGoogleRevoke, true,
+        'the immutable operation snapshot and media manifest must be persisted before Google OAuth revocation');
       const deletionAudit = await pool.query(
-        `SELECT status, tenant_id, database_name, backup_reference, backup_verified_at
+        `SELECT status, tenant_id, database_name, backup_reference, backup_verified_at, storage_operation_id
            FROM public.business_deletion_requests WHERE id = $1`,
         [deletionRequestId],
       );
       assert.equal(deletionAudit.rows[0].status, 'completed');
       assert.equal(deletionAudit.rows[0].tenant_id, null);
       assert.equal(deletionAudit.rows[0].database_name, manualDatabase);
-      assert.equal(deletionAudit.rows[0].backup_reference, 'railway-backup-integration-001');
+      assert.equal(deletionAudit.rows[0].backup_reference, 'railway-backup-integration-retry-001');
       assert.ok(deletionAudit.rows[0].backup_verified_at);
+      assert.ok(deletionAudit.rows[0].storage_operation_id,
+        'completed deletion must retain its immutable storage operation reference');
+
+      const completedDeletionHistory = await app.inject({
+        method: 'GET',
+        url: '/api/admin/deletion-requests',
+        headers: adminHeaders,
+      });
+      assert.equal(completedDeletionHistory.statusCode, 200);
+      const completedDeletionEntry = completedDeletionHistory.json().requests.find(
+        (entry: any) => entry.id === deletionRequestId,
+      );
+      assert.equal(completedDeletionEntry?.status, 'completed',
+        'Super Admin history must retain completed requests after tenant_id is cleared');
+      assert.equal(completedDeletionEntry?.tenant_id, null);
+      assert.equal(completedDeletionEntry?.storage_mode, 'dedicated');
+      assert.equal(completedDeletionEntry?.storage_server_id, 'primary');
+      assert.equal(completedDeletionEntry?.storage_database_name, manualDatabase);
+      assert.equal(completedDeletionEntry?.storage_operation_id, deletionAudit.rows[0].storage_operation_id);
+      assert.equal(completedDeletionEntry?.storage_operation_status, 'succeeded');
+      assert.ok(completedDeletionEntry?.backup_verified_at);
+      assert.equal(completedDeletionEntry?.backup_reference, 'railway-backup-integration-retry-001',
+        'deletion history must show the latest backup attestation used for the successful retry');
+
+      const deletionOperation = await pool.query(
+        'SELECT target_snapshot FROM app.storage_operations WHERE operation_id = $1',
+        [deletionAudit.rows[0].storage_operation_id],
+      );
+      const frozenMediaManifest = deletionOperation.rows[0]?.target_snapshot?.media_manifest;
+      assert.ok(Array.isArray(frozenMediaManifest),
+        'deletion must freeze a complete media manifest in the immutable target snapshot');
+      assert.ok(frozenMediaManifest.every((key: unknown) => typeof key === 'string'),
+        'frozen media manifest must contain only string storage keys');
+      await assert.rejects(
+        pool.query(
+          `UPDATE app.storage_operations
+              SET target_snapshot = jsonb_set(target_snapshot, '{media_manifest}', '[]'::jsonb, true)
+            WHERE operation_id = $1`,
+          [deletionAudit.rows[0].storage_operation_id],
+        ),
+        (error: { message?: string }) => error.message?.includes('storage_operation_identity_is_immutable') === true,
+        'the media manifest must be immutable after the deletion operation is created',
+      );
       const databaseAfterDeletion = await pool.query('SELECT 1 FROM pg_database WHERE datname = $1', [manualDatabase]);
       assert.equal(databaseAfterDeletion.rowCount, 0);
       const businessAfterDeletion = await pool.query('SELECT 1 FROM public.businesses WHERE id = $1', [manualBusinessId]);
@@ -4630,9 +5489,9 @@ test('platform account lifecycle and independent marketing consents', async () =
       }
     }
 
-    // A provisioning rollback can leave a Registry mapping after the tenant
-    // database has already been dropped. The deletion workflow must also handle
-    // an existing but only partially initialized tenant database.
+    // A failed provisioning path can leave a Registry mapping and an existing
+    // but only partially initialized Dedicated database. Deletion must clean
+    // only that exact target and finalize the Registry state.
     const partialSlug = `partial-${randomUUID().replace(/-/g, '').slice(0, 16)}`;
     const partialCreated = await pool.query(
       'SELECT app.create_business($1, $2, NULL, $3::jsonb) AS id',
@@ -4662,6 +5521,7 @@ test('platform account lifecycle and independent marketing consents', async () =
       });
       assert.equal(partialApproval.statusCode, 200);
       const partialDeletion = await app.inject({
+          remoteAddress: '127.0.0.8',
         method: 'POST',
         url: `/api/admin/deletion-requests/${partialRequestId}/execute`,
         headers: { ...adminHeaders, 'content-type': 'application/json' },
@@ -4676,6 +5536,168 @@ test('platform account lifecycle and independent marketing consents', async () =
       await pool.query(`DROP DATABASE IF EXISTS "${partialDatabase}" WITH (FORCE)`).catch(() => {});
       await pool.query('DELETE FROM public.business_deletion_requests WHERE business_slug = $1', [partialSlug]).catch(() => {});
       await pool.query('DELETE FROM public.businesses WHERE id = $1', [partialBusinessId]).catch(() => {});
+    }
+
+    // A Dedicated database that disappeared after an immutable deletion
+    // snapshot exists is a valid interrupted-saga recovery case.
+    const droppedAfterSnapshotSlug = `dropped-after-snapshot-${randomUUID().replace(/-/g, '').slice(0, 12)}`;
+    const droppedAfterSnapshotCreated = await pool.query(
+      'SELECT app.create_business($1, $2, NULL, $3::jsonb) AS id',
+      [droppedAfterSnapshotSlug, 'Dropped After Snapshot Integration Business', JSON.stringify({})],
+    );
+    const droppedAfterSnapshotId = droppedAfterSnapshotCreated.rows[0].id as string;
+    const droppedAfterSnapshotDb = `biz_${droppedAfterSnapshotId.replace(/-/g, '').slice(0, 24)}`;
+    try {
+      await pool.query(`CREATE DATABASE "${droppedAfterSnapshotDb}"`);
+      await pool.query(
+        'INSERT INTO app.tenant_databases (tenant_id, database_name) VALUES ($1, $2)',
+        [droppedAfterSnapshotId, droppedAfterSnapshotDb],
+      );
+      const droppedRequest = await app.inject({
+        method: 'POST',
+        url: `/api/admin/businesses/${droppedAfterSnapshotId}/deletion-request`,
+        headers: adminHeaders,
+      });
+      assert.equal(droppedRequest.statusCode, 201);
+      const droppedRequestId = droppedRequest.json().request.id as string;
+      const droppedApproval = await app.inject({
+        method: 'PATCH',
+        url: `/api/admin/deletion-requests/${droppedRequestId}/review`,
+        headers: { ...adminHeaders, 'content-type': 'application/json' },
+        payload: { decision: 'approve', note: 'interrupted deletion recovery test' },
+      });
+      assert.equal(droppedApproval.statusCode, 200);
+      await pool.query('DROP TRIGGER IF EXISTS integration_fail_dedicated_delete_finalize ON public.businesses');
+      await pool.query('DROP FUNCTION IF EXISTS public.integration_fail_dedicated_delete_finalize()');
+      await pool.query(`CREATE FUNCTION public.integration_fail_dedicated_delete_finalize()
+        RETURNS trigger LANGUAGE plpgsql AS $function$
+        BEGIN
+          IF OLD.id = '${droppedAfterSnapshotId}'::uuid THEN
+            RAISE EXCEPTION 'integration_dedicated_registry_finalize_blocked' USING ERRCODE = 'P0001';
+          END IF;
+          RETURN OLD;
+        END
+        $function$`);
+      await pool.query(`CREATE TRIGGER integration_fail_dedicated_delete_finalize
+        BEFORE DELETE ON public.businesses
+        FOR EACH ROW EXECUTE FUNCTION public.integration_fail_dedicated_delete_finalize()`);
+      try {
+        const failedFinalization = await app.inject({
+          remoteAddress: '127.0.0.10',
+          method: 'POST',
+          url: `/api/admin/deletion-requests/${droppedRequestId}/execute`,
+          headers: { ...adminHeaders, 'content-type': 'application/json' },
+          payload: { backupVerified: true, backupReference: 'railway-backup-after-snapshot-001' },
+        });
+        assert.equal(failedFinalization.statusCode, 500, failedFinalization.body);
+        const failedOperation = await pool.query(
+          `SELECT o.operation_id, o.status, o.target_snapshot, r.storage_operation_id
+             FROM app.storage_operations o
+             JOIN public.business_deletion_requests r ON r.storage_operation_id = o.operation_id
+            WHERE r.id = $1`,
+          [droppedRequestId],
+        );
+        assert.equal(failedOperation.rows[0]?.status, 'failed');
+        assert.ok(failedOperation.rows[0]?.storage_operation_id);
+        assert.deepEqual(failedOperation.rows[0]?.target_snapshot?.media_manifest, [],
+          'the immutable manifest must be persisted before Dedicated database removal');
+        assert.equal((await pool.query(
+          'SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1) AS exists',
+          [droppedAfterSnapshotDb],
+        )).rows[0]?.exists, false,
+        'Dedicated database removal must have completed before Registry finalization is attempted');
+        assert.equal((await pool.query(
+          'SELECT 1 FROM public.businesses WHERE id = $1',
+          [droppedAfterSnapshotId],
+        )).rowCount, 1, 'Registry business must remain when finalization rolls back');
+      } finally {
+        await pool.query('DROP TRIGGER IF EXISTS integration_fail_dedicated_delete_finalize ON public.businesses').catch(() => {});
+        await pool.query('DROP FUNCTION IF EXISTS public.integration_fail_dedicated_delete_finalize()').catch(() => {});
+      }
+
+      const resumedDeletion = await app.inject({
+        remoteAddress: '127.0.0.10',
+        method: 'POST',
+        url: `/api/admin/deletion-requests/${droppedRequestId}/execute`,
+        headers: { ...adminHeaders, 'content-type': 'application/json' },
+        payload: { backupVerified: true, backupReference: 'railway-backup-after-snapshot-retry-001' },
+      });
+      assert.equal(resumedDeletion.statusCode, 200, resumedDeletion.body);
+      const resumedOperation = await pool.query(
+        'SELECT status, target_snapshot FROM app.storage_operations WHERE idempotency_key = $1',
+        [`business-delete:${droppedRequestId}`],
+      );
+      assert.equal(resumedOperation.rows[0].status, 'succeeded');
+      assert.deepEqual(resumedOperation.rows[0].target_snapshot.media_manifest, [],
+        'recovery after database removal must reuse the previously frozen media manifest');
+      assert.equal((await pool.query(
+        'SELECT 1 FROM public.businesses WHERE id = $1',
+        [droppedAfterSnapshotId],
+      )).rowCount, 0);    } finally {
+      await pool.query(`DROP DATABASE IF EXISTS "${droppedAfterSnapshotDb}" WITH (FORCE)`).catch(() => {});
+      await pool.query('DELETE FROM public.business_deletion_requests WHERE business_slug = $1', [droppedAfterSnapshotSlug]).catch(() => {});
+      await pool.query('DELETE FROM app.tenant_databases WHERE tenant_id = $1', [droppedAfterSnapshotId]).catch(() => {});
+      await pool.query('DELETE FROM public.businesses WHERE id = $1', [droppedAfterSnapshotId]).catch(() => {});
+    }
+
+    // A missing Dedicated database without a previously persisted immutable
+    // deletion snapshot is ambiguous: do not invent an empty media manifest.
+    const missingDbSlug = `missing-db-${randomUUID().replace(/-/g, '').slice(0, 16)}`;
+    const missingDbCreated = await pool.query(
+      'SELECT app.create_business($1, $2, NULL, $3::jsonb) AS id',
+      [missingDbSlug, 'Missing Database Integration Business', JSON.stringify({})],
+    );
+    const missingDbBusinessId = missingDbCreated.rows[0].id as string;
+    const missingDbName = `biz_${missingDbBusinessId.replace(/-/g, '').slice(0, 24)}`;
+    try {
+      await pool.query(
+        'INSERT INTO app.tenant_databases (tenant_id, database_name) VALUES ($1, $2)',
+        [missingDbBusinessId, missingDbName],
+      );
+      const missingDbRequest = await app.inject({
+        method: 'POST',
+        url: `/api/admin/businesses/${missingDbBusinessId}/deletion-request`,
+        headers: adminHeaders,
+      });
+      assert.equal(missingDbRequest.statusCode, 201);
+      const missingDbRequestId = missingDbRequest.json().request.id as string;
+      const missingDbApproval = await app.inject({
+        method: 'PATCH',
+        url: `/api/admin/deletion-requests/${missingDbRequestId}/review`,
+        headers: { ...adminHeaders, 'content-type': 'application/json' },
+        payload: { decision: 'approve', note: 'missing database without snapshot test' },
+      });
+      assert.equal(missingDbApproval.statusCode, 200);
+      const missingDbDeletion = await app.inject({
+        remoteAddress: '127.0.0.9',
+        method: 'POST',
+        url: `/api/admin/deletion-requests/${missingDbRequestId}/execute`,
+        headers: { ...adminHeaders, 'content-type': 'application/json' },
+        payload: { backupVerified: true, backupReference: 'railway-backup-missing-db-001' },
+      });
+      assert.equal(missingDbDeletion.statusCode, 409);
+      assert.equal(missingDbDeletion.json().error, 'tenant_database_missing_without_snapshot');
+      const missingDbState = await pool.query(
+        `SELECT d.status, d.storage_operation_id, b.status AS business_status
+           FROM public.business_deletion_requests d
+           JOIN public.businesses b ON b.id = d.tenant_id
+          WHERE d.id = $1`,
+        [missingDbRequestId],
+      );
+      assert.equal(missingDbState.rows[0].status, 'approved',
+        'an ambiguous missing target must remain recoverable and not be marked completed');
+      assert.equal(missingDbState.rows[0].storage_operation_id, null,
+        'no empty deletion snapshot may be created when the Dedicated database is already missing');
+      assert.equal(missingDbState.rows[0].business_status, 'suspended',
+        'the Registry suspension must remain in place while the missing target is reconciled');
+      assert.equal((await pool.query(
+        'SELECT 1 FROM app.storage_operations WHERE idempotency_key = $1',
+        [`business-delete:${missingDbRequestId}`],
+      )).rowCount, 0);
+    } finally {
+      await pool.query('DELETE FROM public.business_deletion_requests WHERE business_slug = $1', [missingDbSlug]).catch(() => {});
+      await pool.query('DELETE FROM app.tenant_databases WHERE tenant_id = $1', [missingDbBusinessId]).catch(() => {});
+      await pool.query('DELETE FROM public.businesses WHERE id = $1', [missingDbBusinessId]).catch(() => {});
     }
 
     const rejectedEmail = `no-consent-${randomUUID()}@example.test`;
@@ -4695,6 +5717,7 @@ test('platform account lifecycle and independent marketing consents', async () =
     const rejectedUser = await pool.query('SELECT 1 FROM public.platform_users WHERE email = $1', [rejectedEmail]);
     assert.equal(rejectedUser.rowCount, 0);
   } finally {
+    storage.remove = originalStorageRemove;
     if (app) await app.close();
     if (emptyInventoryAccountId) {
       await pool.query('DELETE FROM public.platform_communication_dispatch_queue WHERE provider_account_id = $1', [emptyInventoryAccountId]).catch(() => {});

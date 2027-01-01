@@ -52,6 +52,11 @@ const migrations = [
   'migrations/040_communication_manual_review_monitoring_index.sql',
   'migrations/041_platform_communication_inventory_settlement_state.sql',
   'migrations/042_platform_optional_registration_phone.sql',
+  'migrations/043_business_sync_recovery.sql',
+  'migrations/044_storage_target_registry.sql',
+  'migrations/045_storage_target_recovery_inventory.sql',
+  'migrations/046_storage_deletion_immutable_media_manifest.sql',
+  'migrations/047_platform_channel_entitlement_lookup.sql',
 ];
 
 if (!adminConnectionString || !registryConnectionString) {

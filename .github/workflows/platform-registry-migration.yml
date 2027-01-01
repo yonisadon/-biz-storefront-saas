@@ -47,6 +47,15 @@ on:
       - 'backend/migrations/040_communication_manual_review_monitoring_index.sql'
       - 'backend/migrations/041_platform_communication_inventory_settlement_state.sql'
       - 'backend/migrations/042_platform_optional_registration_phone.sql'
+      - 'backend/migrations/043_business_sync_recovery.sql'
+      - 'backend/migrations/044_storage_target_registry.sql'
+      - 'backend/migrations/045_storage_target_recovery_inventory.sql'
+      - 'backend/migrations/046_storage_deletion_immutable_media_manifest.sql'
+      - 'backend/migrations/047_platform_channel_entitlement_lookup.sql'
+      - 'backend/tests/fixtures/business-sync-recovery-assertions.sql'
+      - 'backend/tests/fixtures/storage-recovery-view-assertions.sql'
+      - 'docs/sql/registry_storage_contract.proposal.sql'
+      - 'backend/tests/fixtures/registry-storage-contract-assertions.sql'
       - 'backend/migrations/tenant-040-provider-response-and-monthly-summary.sql'
       - 'backend/src/communicationQueue.ts'
       - 'backend/src/communicationOutbox.ts'
@@ -793,6 +802,78 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/tests/fixtures/platform-registry-assertions.sql
+      - name: Seed legacy tenant mapping before Shared/Dedicated backfill
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -c "INSERT INTO app.tenant_databases (tenant_id, database_name) VALUES ('00000000-0000-0000-0000-000000000001', 'biz_000000000000000000000000') ON CONFLICT (tenant_id) DO NOTHING"
+      - name: Apply business sync recovery migration 043
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/043_business_sync_recovery.sql
+      - name: Re-run business sync recovery migration 043 to verify idempotence
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/043_business_sync_recovery.sql
+      - name: Verify business sync recovery ledger, views and least-privilege grants
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/tests/fixtures/business-sync-recovery-assertions.sql
+      - name: Apply numbered Shared/Dedicated storage target Registry migration 044
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/044_storage_target_registry.sql
+      - name: Re-apply storage target Registry migration 044 to verify idempotence
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/044_storage_target_registry.sql
+      - name: Apply normalized Shared/multi-server recovery inventory migration 045
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/045_storage_target_recovery_inventory.sql
+      - name: Re-apply recovery inventory migration 045 to verify idempotence
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/045_storage_target_recovery_inventory.sql
+      - name: Apply immutable deletion media manifest migration 046
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/046_storage_deletion_immutable_media_manifest.sql
+      - name: Re-apply immutable deletion media manifest migration 046 to verify idempotence
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/046_storage_deletion_immutable_media_manifest.sql
+      - name: Apply platform channel entitlement lookup functions migration 047
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/047_platform_channel_entitlement_lookup.sql
+      - name: Re-apply platform channel entitlement lookup functions migration 047 to verify idempotence
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/migrations/047_platform_channel_entitlement_lookup.sql
+      - name: Verify normalized storage recovery inventory across Shared and multiple servers
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/tests/fixtures/storage-recovery-view-assertions.sql
+      - name: Verify Shared/Dedicated Registry constraints and immutable operation snapshots
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 -f backend/tests/fixtures/registry-storage-contract-assertions.sql
+      - name: Configure isolated Dedicated default for owner signup integration
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d btime_registry_test -v ON_ERROR_STOP=1 <<'SQL'
+          UPDATE app.storage_servers SET enabled = true WHERE server_id = 'primary';
+          INSERT INTO app.storage_default_policy
+            (policy_id, default_server_id, default_mode, default_shared_target_id, updated_by)
+          VALUES (1, 'primary', 'dedicated', NULL, 'ci')
+          ON CONFLICT (policy_id) DO UPDATE SET
+            default_server_id = EXCLUDED.default_server_id,
+            default_mode = EXCLUDED.default_mode,
+            default_shared_target_id = NULL,
+            updated_by = 'ci',
+            updated_at = now();
+          SQL
       - uses: actions/setup-node@v4
         with:
           node-version: 22

@@ -22,7 +22,8 @@ export async function loadBusyMinuteRanges(
             to_char((a.end_at + (a.appointment_buffer_minutes_snapshot * interval '1 minute')) AT TIME ZONE $3, 'YYYY-MM-DD') AS end_date,
             to_char((a.end_at + (a.appointment_buffer_minutes_snapshot * interval '1 minute')) AT TIME ZONE $3, 'HH24:MI') AS end_time
        FROM appointments a
-      WHERE a.status = 'reserved'
+      WHERE a.tenant_id = app.current_tenant_id()
+        AND a.status = 'reserved'
         AND ($4::uuid IS NULL OR a.id <> $4::uuid)
         AND a.start_at < (($2::date + interval '1 day')::timestamp AT TIME ZONE $3)
         AND a.end_at + (a.appointment_buffer_minutes_snapshot * interval '1 minute') >
@@ -33,7 +34,8 @@ export async function loadBusyMinuteRanges(
             to_char(b.end_at AT TIME ZONE $3, 'YYYY-MM-DD'),
             to_char(b.end_at AT TIME ZONE $3, 'HH24:MI')
        FROM appointment_blocks b
-      WHERE b.start_at < (($2::date + interval '1 day')::timestamp AT TIME ZONE $3)
+      WHERE b.tenant_id = app.current_tenant_id()
+        AND b.start_at < (($2::date + interval '1 day')::timestamp AT TIME ZONE $3)
         AND b.end_at > ($1::date::timestamp AT TIME ZONE $3)
       ORDER BY start_date, start_time`,
     [fromDate, toDate, timezone, excludeAppointmentId ?? null],

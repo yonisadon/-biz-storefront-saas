@@ -38,6 +38,13 @@ function s3Storage(): Storage {
     responseChecksumValidation: 'WHEN_REQUIRED',
   });
 
+  return createS3Storage(s3, Bucket);
+}
+
+export function createS3Storage(
+  s3: { send(command: any): Promise<any> },
+  Bucket: string,
+): Storage {
   return {
     async put(Key, Body, ContentType) {
       await s3.send(new PutObjectCommand({
@@ -46,7 +53,8 @@ function s3Storage(): Storage {
       }));
     },
     async get(Key) {
-      try {        const r = await s3.send(new GetObjectCommand({ Bucket, Key }));
+      try {
+        const r = await s3.send(new GetObjectCommand({ Bucket, Key }));
         return { stream: r.Body as Readable, contentLength: r.ContentLength };
       } catch (e: any) {
         if (e?.name === 'NoSuchKey' || e?.$metadata?.httpStatusCode === 404) return null;

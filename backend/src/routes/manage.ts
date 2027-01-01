@@ -1,8 +1,13 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 import { env } from '../config';
-import { pool, withTenant } from '../db';
+import { connectSuperAdminRegistryWithRetry, pool, withTenant } from '../db';
 import { HttpError } from '../errors';
+import {
+  startBusinessSyncOperation,
+  completeBusinessSyncOperation,
+  failBusinessSyncOperation,
+} from '../businessSync';
 import { validateConfig } from '../configValidator';
 import { resolveContactOptions, validateContactOptions } from '../crmRouting';
 import { BusinessPatch, LeadListQuery, LeadNoteInput, LeadStatusPatch } from '../schemas';
@@ -438,63 +443,146 @@ export const manageRoutes: FastifyPluginAsync = async (app) => {
 
   app.patch('/business', async (req) => {
     const patch = BusinessPatch.parse(req.body);
+    const registry = await connectSuperAdminRegistryWithRetry();
+    let lease: Awaited<ReturnType<typeof startBusinessSyncOperation>> | undefined;
+    let desiredProfile: {
+      name: string;
+      phone: string | null;
+      whatsapp_number: string | null;
+      email: string | null;
+      about_text: string | null;
+      config: Record<string, unknown>;
+    } | undefined;
 
-    return withTenant(req.tenantId, async (db) => {
-      const cur = (await db.query(
-        'SELECT config FROM businesses WHERE id = app.current_tenant_id() FOR UPDATE',
-      )).rows[0];
-      if (!cur) throw new HttpError(404, 'not_found');
+    try {
+      const tenantResult = await withTenant(req.tenantId, async (db) => {
+        const cur = (await db.query(
+          `SELECT name, phone, whatsapp_number, email, about_text, config
+             FROM businesses
+            WHERE id = app.current_tenant_id()
+            FOR UPDATE`,
+        )).rows[0];
+        if (!cur) throw new HttpError(404, 'not_found');
 
-      const sets: string[] = [];
-      const vals: unknown[] = [];
-      let futureReservedAppointments = 0;
-      let openingHoursChanged = false;
-      // column names below are hard-coded, never user input
-      const set = (col: string, v: unknown, cast = '') => {
-        vals.push(v);
-        sets.push(`${col} = $${vals.length}${cast}`);
-      };
+        const sets: string[] = [];
+        const vals: unknown[] = [];
+        let futureReservedAppointments = 0;
+        let openingHoursChanged = false;
+        // Column names below are hard-coded, never user input.
+        const set = (col: string, value: unknown, cast = '') => {
+          vals.push(value);
+          sets.push(`${col} = $${vals.length}${cast}`);
+        };
 
-      if (patch.name !== undefined) set('name', patch.name);
-      if (patch.phone !== undefined) set('phone', patch.phone);
-      if (patch.whatsapp_number !== undefined) set('whatsapp_number', patch.whatsapp_number);
-      if (patch.email !== undefined) set('email', patch.email);
-      if (patch.about_text !== undefined) set('about_text', patch.about_text || null);
+        if (patch.name !== undefined) set('name', patch.name);
+        if (patch.phone !== undefined) set('phone', patch.phone);
+        if (patch.whatsapp_number !== undefined) set('whatsapp_number', patch.whatsapp_number);
+        if (patch.email !== undefined) set('email', patch.email);
+        if (patch.about_text !== undefined) set('about_text', patch.about_text || null);
 
-      if (patch.config) {
-        // Sections you send replace the whole section; others are kept. version is fixed.
-        openingHoursChanged = Object.prototype.hasOwnProperty.call(patch.config, 'opening_hours');
-        if (openingHoursChanged) {
-          futureReservedAppointments = Number((await db.query(
-            "SELECT count(*)::int AS n FROM appointments WHERE status = 'reserved' AND end_at > now()",
-          )).rows[0].n);
+        let mergedConfig = cur.config as Record<string, unknown>;
+        if (patch.config) {
+          // Sections you send replace the whole section; others are kept. version is fixed.
+          openingHoursChanged = Object.prototype.hasOwnProperty.call(patch.config, 'opening_hours');
+          if (openingHoursChanged) {
+            futureReservedAppointments = Number((await db.query(
+              "SELECT count(*)::int AS n FROM appointments WHERE status = 'reserved' AND end_at > now()",
+            )).rows[0].n);
+          }
+          mergedConfig = { ...mergedConfig, ...patch.config, version: 1 };
+          const errors = validateConfig(mergedConfig);
+          if (errors) throw new HttpError(422, 'invalid_config', 'Config failed validation', errors);
+          if (mergedConfig.contact_options) {
+            const contactErrors = validateContactOptions(mergedConfig);
+            if (contactErrors.length) throw new HttpError(422, 'invalid_contact_options', 'Contact settings are inconsistent', contactErrors);
+          }
+          set('config', JSON.stringify(mergedConfig), '::jsonb');
         }
-        const merged = { ...cur.config, ...patch.config, version: 1 };
-        const errors = validateConfig(merged);
-        if (errors) throw new HttpError(422, 'invalid_config', 'Config failed validation', errors);
-        if (merged.contact_options) {
-          const contactErrors = validateContactOptions(merged);
-          if (contactErrors.length) throw new HttpError(422, 'invalid_contact_options', 'Contact settings are inconsistent', contactErrors);
+
+        if (!sets.length) throw new HttpError(400, 'empty_patch');
+
+        desiredProfile = {
+          name: patch.name ?? String(cur.name),
+          phone: patch.phone !== undefined ? patch.phone : (cur.phone as string | null),
+          whatsapp_number: patch.whatsapp_number !== undefined ? patch.whatsapp_number : (cur.whatsapp_number as string | null),
+          email: patch.email !== undefined ? patch.email : (cur.email as string | null),
+          about_text: patch.about_text !== undefined ? (patch.about_text || null) : (cur.about_text as string | null),
+          config: mergedConfig,
+        };
+
+        try {
+          lease = await startBusinessSyncOperation(registry, {
+            tenantId: req.tenantId,
+            operationType: 'business_profile',
+            resourceKey: 'business.profile',
+            desiredState: desiredProfile,
+            requestedBy: 'owner',
+          });
+        } catch (error) {
+          if ((error as { code?: string }).code === '23505') {
+            throw new HttpError(409, 'business_sync_recovery_required',
+              'A previous business profile synchronization still needs recovery.');
+          }
+          throw error;
         }
-        set('config', JSON.stringify(merged), '::jsonb');
+
+        const result = await db.query(
+          `UPDATE businesses SET ${sets.join(', ')}
+            WHERE id = app.current_tenant_id()
+            RETURNING name, phone, whatsapp_number, email, about_text, config`,
+          vals,
+        );
+        if (result.rowCount !== 1) throw new Error('tenant_business_profile_row_missing');
+        return {
+          ...result.rows[0],
+          ...(openingHoursChanged && futureReservedAppointments > 0
+            ? { warnings: { future_reserved_appointments: futureReservedAppointments } }
+            : {}),
+        };
+      });
+
+      await registry.query('BEGIN');
+      try {
+        const mirrored = await registry.query(
+          `UPDATE public.businesses
+              SET name = $2, phone = $3, whatsapp_number = $4,
+                  email = $5, about_text = $6, config = $7::jsonb
+            WHERE id = $1
+            RETURNING id`,
+          [
+            req.tenantId,
+            desiredProfile!.name,
+            desiredProfile!.phone,
+            desiredProfile!.whatsapp_number,
+            desiredProfile!.email,
+            desiredProfile!.about_text,
+            JSON.stringify(desiredProfile!.config),
+          ],
+        );
+        if (mirrored.rowCount !== 1) throw new Error('registry_business_profile_row_missing');
+        await completeBusinessSyncOperation(registry, lease!);
+        await registry.query('COMMIT');
+      } catch (error) {
+        await registry.query('ROLLBACK').catch(() => {});
+        throw error;
       }
-
-      if (!sets.length) throw new HttpError(400, 'empty_patch');
-
-      // DB CHECKs (route needs number, at least one route) are the final guard
-      const r = await db.query(
-        `UPDATE businesses SET ${sets.join(', ')}
-          WHERE id = app.current_tenant_id()
-          RETURNING name, phone, whatsapp_number, email, about_text, config`,
-        vals,
-      );
-      return {
-        ...r.rows[0],
-        ...(openingHoursChanged && futureReservedAppointments > 0
-          ? { warnings: { future_reserved_appointments: futureReservedAppointments } }
-          : {}),
-      };
-    });
+      return tenantResult;
+    } catch (error) {
+      if (lease) {
+        await failBusinessSyncOperation(registry, lease, error).catch((markError) => {
+          req.log.error({ err: markError, tenantId: req.tenantId, operationId: lease!.operationId },
+            'business profile sync recovery marker could not be updated');
+        });
+        req.log.error({ err: error, tenantId: req.tenantId, operationId: lease.operationId },
+          'business profile sync requires recovery');
+        throw new HttpError(503, 'business_sync_pending_recovery',
+          'Business settings were saved to the tenant database but the Registry mirror needs recovery.');
+      }
+      if (error instanceof HttpError) throw error;
+      throw error;
+    } finally {
+      await registry.end().catch(() => {});
+    }
   });
 
   app.get('/crm-retention', async (req) => {

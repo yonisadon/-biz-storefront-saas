@@ -1,4 +1,5 @@
 import pg from 'pg';
+import { resolveLegacyDedicatedStorage, resolveReadyStorageAssignment, type StorageAssignmentRow } from '../src/storageTargetResolver';
 import {
   customerLeadSearchTokens,
   customerPhoneLookupHash,
@@ -14,21 +15,32 @@ if (!registryUrl) throw new Error('APP_DATABASE_URL is required');
 if (!encryptionKey || !/^[a-f0-9]{64}$/i.test(encryptionKey)) throw new Error('CUSTOMER_PII_ENCRYPTION_KEY must be a 32-byte hex secret');
 if (!hmacKey || !/^[a-f0-9]{64}$/i.test(hmacKey)) throw new Error('CUSTOMER_PII_SEARCH_HMAC_KEY must be a 32-byte hex secret');
 
-type Tenant = { tenant_id: string; database_name: string };
-function databaseUrl(name: string): string {
-  const url = new URL(registryUrl!);
-  url.pathname = '/' + name;
-  return url.toString();
-}
-function expectedDatabaseName(id: string): string {
-  return 'biz_' + id.replace(/-/g, '').slice(0, 24);
+type Tenant = StorageAssignmentRow & {
+  tenant_id: string;
+  legacy_database_name: string | null;
+  has_assignment: boolean;
+};
+function tenantDatabaseUrl(tenant: Tenant): string {
+  if (tenant.has_assignment && tenant.assigned_by !== 'legacy-backfill') {
+    if (!tenant.assigned_by) throw new Error('Tenant storage assignment actor is missing; refusing operation.');
+    return resolveReadyStorageAssignment(tenant.tenant_id, tenant, process.env).connectionString;
+  }
+  if (tenant.storage_mode && tenant.storage_mode !== 'dedicated') {
+    throw new Error('Legacy tenant storage mapping is not Dedicated; refusing customer contact index backfill.');
+  }
+  if (tenant.server_id && tenant.server_id !== 'primary') {
+    throw new Error('Legacy tenant storage server is not primary; refusing customer contact index backfill.');
+  }
+  if (tenant.database_name !== tenant.legacy_database_name) {
+    throw new Error('Legacy and normalized tenant mappings disagree; refusing customer contact index backfill.');
+  }
+  return resolveLegacyDedicatedStorage(
+    tenant.tenant_id, tenant.legacy_database_name ?? tenant.database_name, process.env,
+  ).connectionString;
 }
 
 async function backfillTenant(tenant: Tenant): Promise<{ leads: number; waitlist: number }> {
-  if (tenant.database_name !== expectedDatabaseName(tenant.tenant_id)) {
-    throw new Error('Unexpected tenant database mapping; refusing customer contact index backfill.');
-  }
-  const db = new pg.Client({ connectionString: databaseUrl(tenant.database_name), ssl, connectionTimeoutMillis: 10000 });
+  const db = new pg.Client({ connectionString: tenantDatabaseUrl(tenant), ssl, connectionTimeoutMillis: 10000 });
   await db.connect();
   let leadCount = 0;
   let waitlistCount = 0;
@@ -174,16 +186,47 @@ async function main() {
   const registry = new pg.Client({ connectionString: registryUrl, ssl, connectionTimeoutMillis: 10000 });
   await registry.connect();
   try {
-    const result = await registry.query(
-      'SELECT tenant_id::text, database_name FROM app.tenant_databases ORDER BY tenant_id',
-    );
+    let tenants: Tenant[];
+    try {
+      const result = await registry.query(
+        `SELECT b.id::text AS tenant_id, COALESCE(t.database_name, td.database_name) AS database_name,
+                td.database_name AS legacy_database_name,
+                COALESCE(t.server_id, 'primary') AS server_id,
+                COALESCE(a.storage_mode, 'dedicated') AS storage_mode,
+                a.assigned_by, a.tenant_id IS NOT NULL AS has_assignment,
+                t.lifecycle_state, t.schema_version, t.readiness_verified_at,
+                s.enabled AS server_enabled
+           FROM public.businesses b
+           LEFT JOIN app.tenant_storage_assignments a ON a.tenant_id = b.id
+           LEFT JOIN app.storage_targets t ON t.target_id = a.target_id
+           LEFT JOIN app.storage_servers s ON s.server_id = t.server_id
+           LEFT JOIN app.tenant_databases td ON td.tenant_id = b.id
+          WHERE a.tenant_id IS NOT NULL OR td.tenant_id IS NOT NULL
+          ORDER BY b.id`,
+      );
+      tenants = result.rows as Tenant[];
+    } catch (error) {
+      const code = (error as { code?: string }).code;
+      if (code !== '42P01' && code !== '3F000') throw error;
+      const legacy = await registry.query(
+        `SELECT tenant_id::text, database_name, database_name AS legacy_database_name,
+                'primary'::text AS server_id, 'dedicated'::text AS storage_mode,
+                NULL::text AS assigned_by, false AS has_assignment, NULL::text AS lifecycle_state,
+                NULL::text AS schema_version, NULL::timestamptz AS readiness_verified_at,
+                true AS server_enabled
+           FROM app.tenant_databases ORDER BY tenant_id`,
+      );
+      tenants = legacy.rows as Tenant[];
+    }
+    // Validate the complete inventory before changing any tenant search indexes.
+    for (const tenant of tenants) tenantDatabaseUrl(tenant);
     let totalLeads = 0;
     let totalWaitlist = 0;
-    for (const tenant of result.rows as Tenant[]) {
+    for (const tenant of tenants) {
       const counts = await backfillTenant(tenant);
       totalLeads += counts.leads;
       totalWaitlist += counts.waitlist;
-      console.log('Customer contact index backfill completed for ' + tenant.database_name +
+      console.log('Customer contact index backfill completed for ' + tenant.server_id + '/' + tenant.database_name +
         ': processed ' + counts.leads + ' CRM leads and ' + counts.waitlist + ' waitlist entries.');
     }
     console.log('Customer contact index backfill complete. CRM leads: ' + totalLeads + '; waitlist entries: ' + totalWaitlist + '.');

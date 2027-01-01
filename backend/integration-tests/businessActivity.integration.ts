@@ -14,6 +14,7 @@ test('business activity is idempotent and survives operational appointment and w
   const client = await pool.connect();
   const appointmentId = randomUUID();
   const waitlistEntryId = randomUUID();
+  const serviceId = randomUUID();
   const idempotencyKey = 'business-activity-integration:' + randomUUID();
 
   try {
@@ -51,17 +52,24 @@ test('business activity is idempotent and survives operational appointment and w
     assert.equal(Number(beforeDelete.rows[0].event_count), 1);
 
     await client.query(
-      'INSERT INTO public.appointments (id, tenant_id, customer_phone) VALUES ($1, $2, $3)',
+      `INSERT INTO public.appointments (id, tenant_id, customer_phone, start_at, end_at, status)
+       VALUES ($1, $2, $3, now() + interval '1 day', now() + interval '1 day 30 minutes', 'reserved')`,
       [appointmentId, tenantId, '+972500000001'],
     );
     await client.query(
+      `INSERT INTO public.products (id, tenant_id, kind, name)
+       VALUES ($1, $2, 'service', 'Integration service')`,
+      [serviceId, tenantId],
+    );
+    await client.query(
       `INSERT INTO public.waitlist_entries
-         (id, tenant_id, customer_name, customer_phone, service_ids, preferred_date, status)
-       VALUES ($1, $2, 'Integration customer', '+972500000001', ARRAY[$3::uuid], CURRENT_DATE, 'closed')`,
-      [waitlistEntryId, tenantId, randomUUID()],
+         (id, tenant_id, customer_name, customer_phone, service_ids, service_names, preferred_date, status)
+       VALUES ($1, $2, 'Integration customer', '+972500000001', ARRAY[$3::uuid], ARRAY['Integration service'], CURRENT_DATE, 'closed')`,
+      [waitlistEntryId, tenantId, serviceId],
     );
     await client.query('DELETE FROM public.appointments WHERE id = $1', [appointmentId]);
     await client.query('DELETE FROM public.waitlist_entries WHERE id = $1', [waitlistEntryId]);
+    await client.query('DELETE FROM public.products WHERE id = $1', [serviceId]);
 
     const afterDelete = await client.query(
       `SELECT e.id, s.event_count

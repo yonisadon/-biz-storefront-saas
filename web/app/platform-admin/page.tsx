@@ -7,6 +7,7 @@ import PalettePicker from '@/components/PalettePicker';
 import StorefrontDesignPicker from '@/components/StorefrontDesignPicker';
 import BTimeLoading from '@/components/BTimeLoading';
 import { BRAND_PALETTES, type PaletteId } from '@/lib/palettes';
+import { translatePlatform, type PlatformLanguage } from '@/lib/platformI18n';
 import './admin.css';
 
 type CreatedBusiness = {
@@ -17,14 +18,21 @@ type CreatedBusiness = {
   public_url: string;
   management_url: string;
   status: string;
+  storage_mode?: 'shared' | 'dedicated';
+  storage_server_id?: string;
 };
 
-type BusinessOption = { id: string; name: string; slug: string; status: string; email?: string | null; phone?: string | null; owner_email?: string | null; owner_phone?: string | null; owner_email_verified?: boolean; created_at?: string; subscription_status?: string | null; plan_code?: 'standard' | 'plus' | null; trial_ends_at?: string | null; current_period_ends_at?: string | null; deletion_request_status?: string | null; domains: { domain: string; is_verified: boolean; is_primary: boolean }[] };
+type BusinessOption = { id: string; name: string; slug: string; status: string; storage_mode?: 'shared' | 'dedicated'; storage_server_id?: string; email?: string | null; phone?: string | null; owner_email?: string | null; owner_phone?: string | null; owner_email_verified?: boolean; created_at?: string; subscription_status?: string | null; plan_code?: 'standard' | 'plus' | null; trial_ends_at?: string | null; current_period_ends_at?: string | null; deletion_request_status?: string | null; domains: { domain: string; is_verified: boolean; is_primary: boolean }[] };
 type AdminOverview = { total_businesses: number; active_businesses: number; suspended_businesses: number; trialing_subscriptions: number; paid_subscriptions: number; pending_deletion_requests: number };
-type DeletionRequest = { id: string; tenant_id: string | null; reason: string | null; status: string; requested_at: string; business_name: string; business_slug: string; owner_email?: string | null; owner_phone?: string | null; database_name?: string | null };
+type DeletionRequest = { id: string; tenant_id: string | null; reason: string | null; status: string; requested_at: string; reviewed_at?: string | null; review_note?: string | null; completed_at?: string | null; business_name: string; business_slug: string; owner_email?: string | null; owner_phone?: string | null; database_name?: string | null; storage_operation_id?: string | null; storage_operation_status?: string | null; storage_operation_last_error?: string | null; storage_mode?: 'shared' | 'dedicated' | null; storage_server_id?: string | null; storage_server_name?: string | null; storage_database_name?: string | null; storage_target_id?: string | null; media_manifest_count?: number | null; backup_verified_at?: string | null; backup_reference?: string | null; backup_verified_by?: string | null };
+type BusinessSyncRecovery = { id: string; tenant_id: string; business_name?: string | null; slug?: string | null; operation_type: string; resource_key: string; status: string; attempts: number; last_error_code?: string | null; requested_by: string; created_at: string; updated_at: string; desired_action?: string | null };
+type StorageMappingRecovery = { tenant_id: string; slug?: string | null; business_status?: string | null; database_name?: string | null; expected_database_name?: string | null; mapping_status: string; server_id?: string | null; target_id?: string | null; storage_mode?: 'shared' | 'dedicated' | null; target_state?: string | null; server_enabled?: boolean | null; mapping_source?: string | null };
 
 type DomainSetup = { domain: string; verified: boolean; verification: { type: string; name: string; value: string }; next_step: string };
 type ManagementLinkInfo = { available: boolean; requires_association: boolean; management_url?: string };
+type StorageCreationServer = { server_id: string; display_name: string; provider: string | null; shared_target: { target_id: string; database_name: string } | null };
+type StorageDefaultPolicy = { default_mode: 'shared' | 'dedicated'; default_server_id: string | null; default_shared_target_id: string | null; configured?: boolean };
+
 
 export default function PlatformAdminPage() {
   const [accessState, setAccessState] = useState<'checking' | 'allowed'>('checking');
@@ -50,6 +58,9 @@ export default function PlatformAdminPage() {
   const [businessesMessage, setBusinessesMessage] = useState('');
   const [overview, setOverview] = useState<AdminOverview | null>(null);
   const [deletionRequests, setDeletionRequests] = useState<DeletionRequest[]>([]);
+  const [businessSyncRecovery, setBusinessSyncRecovery] = useState<BusinessSyncRecovery[]>([]);
+  const [storageMappingRecovery, setStorageMappingRecovery] = useState<StorageMappingRecovery[]>([]);
+  const [syncRetryingId, setSyncRetryingId] = useState<string | null>(null);
   const [adminLoading, setAdminLoading] = useState(false);
   const [adminMessage, setAdminMessage] = useState('');
   const [businessSearch, setBusinessSearch] = useState('');
@@ -60,14 +71,36 @@ export default function PlatformAdminPage() {
   const [legacyLinkInputs, setLegacyLinkInputs] = useState<Record<string, string>>({});
   const [managementLinkLoading, setManagementLinkLoading] = useState<string | null>(null);
   const [platformManagementOpen, setPlatformManagementOpen] = useState(false);
+  const [storageServers, setStorageServers] = useState<StorageCreationServer[]>([]);
+  const [storageDefaultMode, setStorageDefaultMode] = useState<'shared' | 'dedicated'>('shared');
+  const [storageDefaultServerId, setStorageDefaultServerId] = useState('');
+  const [storageDefaultSharedTargetId, setStorageDefaultSharedTargetId] = useState('');
+  const [storagePolicyConfigured, setStoragePolicyConfigured] = useState(false);
+  const [createStorageMode, setCreateStorageMode] = useState<'shared' | 'dedicated'>('shared');
+  const [createStorageServerId, setCreateStorageServerId] = useState('');
+  const [storagePolicySaving, setStoragePolicySaving] = useState(false);
+  const [newStorageServerId, setNewStorageServerId] = useState('');
+  const [newStorageServerName, setNewStorageServerName] = useState('');
+  const [newStorageProvider, setNewStorageProvider] = useState('railway');
+  const [storageServerSaving, setStorageServerSaving] = useState(false);
+  const [sharedTargetCreatingId, setSharedTargetCreatingId] = useState<string | null>(null);
+  const [storageSetupMessage, setStorageSetupMessage] = useState('');
+
 
   useEffect(() => {
     let cancelled = false;
     let verifying = false;
     const clearProtectedState = () => {
       setBusinesses([]);
+      setStorageServers([]);
+      setStorageDefaultServerId('');
+      setStorageDefaultSharedTargetId('');
+      setStoragePolicyConfigured(false);
       setOverview(null);
       setDeletionRequests([]);
+      setBusinessSyncRecovery([]);
+      setStorageMappingRecovery([]);
+      setSyncRetryingId(null);
       setCreated(null);
       setSelectedBusinessId('');
       setDomainSetup(null);
@@ -165,6 +198,8 @@ export default function PlatformAdminPage() {
           ...(phone.trim() ? { phone: phone.trim() } : {}),
           ...(whatsappNumber.trim() ? { whatsapp_number: whatsappNumber.trim() } : {}),
           ...(email.trim() ? { email: email.trim() } : {}),
+          storage_mode: createStorageMode,
+          storage_server_id: createStorageServerId,
           branding: { colors: BRAND_PALETTES[palette].colors, storefront_theme: storefrontTheme, hero_gallery_layout: galleryLayout, product_layout: productLayout, service_layout: serviceLayout },
         }),
         cache: 'no-store',
@@ -186,7 +221,7 @@ export default function PlatformAdminPage() {
       setBusinesses((current) => {
         const item = data as CreatedBusiness;
         const existing = current.find((business) => business.id === item.id);
-        const option: BusinessOption = { id: item.id, name: item.name, slug: item.slug, status: item.status, domains: existing?.domains ?? [] };
+        const option: BusinessOption = { id: item.id, name: item.name, slug: item.slug, status: item.status, storage_mode: item.storage_mode, storage_server_id: item.storage_server_id, domains: existing?.domains ?? [] };
         return existing ? current.map((business) => business.id === item.id ? option : business) : [option, ...current];
       });
       setName('');
@@ -211,22 +246,53 @@ export default function PlatformAdminPage() {
     setAdminLoading(true);
     setAdminMessage('');
     try {
-      const [overviewResponse, businessesResponse, deletionResponse] = await Promise.all([
+      const [overviewResponse, businessesResponse, deletionResponse, recoveryResponse, storageOptionsResponse, storagePolicyResponse] = await Promise.all([
         fetch('/api/admin/overview', { cache: 'no-store' }),
         fetch('/api/admin/businesses', { cache: 'no-store' }),
         fetch('/api/admin/deletion-requests', { cache: 'no-store' }),
+        fetch('/api/admin/business-sync-recovery', { cache: 'no-store' }),
+        fetch('/api/admin/storage/creation-options', { cache: 'no-store' }),
+        fetch('/api/admin/storage/default-policy', { cache: 'no-store' }),
       ]);
-      const [overviewData, businessesData, deletionData] = await Promise.all([
+      const [overviewData, businessesData, deletionData, recoveryData, storageOptionsData, storagePolicyData] = await Promise.all([
         overviewResponse.json().catch(() => null),
         businessesResponse.json().catch(() => null),
         deletionResponse.json().catch(() => null),
+        recoveryResponse.json().catch(() => null),
+        storageOptionsResponse.json().catch(() => null),
+        storagePolicyResponse.json().catch(() => null),
       ]);
-      if (!overviewResponse.ok || !businessesResponse.ok || !deletionResponse.ok) {
+      if (!overviewResponse.ok || !businessesResponse.ok || !deletionResponse.ok || !recoveryResponse.ok) {
         throw new Error('לא ניתן לטעון את נתוני הניהול. התחבר באמצעות חשבון שהוגדר במסד הנתונים בתפקיד super_admin.');
       }
       setOverview(overviewData as AdminOverview);
       setBusinesses((businessesData?.businesses ?? []) as BusinessOption[]);
       setDeletionRequests((deletionData?.requests ?? []) as DeletionRequest[]);
+      setBusinessSyncRecovery((recoveryData?.operations ?? []) as BusinessSyncRecovery[]);
+      setStorageMappingRecovery((recoveryData?.storage_mappings ?? []) as StorageMappingRecovery[]);
+      const servers = (storageOptionsData?.servers ?? []) as StorageCreationServer[];
+      setStorageServers(servers);
+      const policy = storagePolicyData?.policy as StorageDefaultPolicy | undefined;
+      if (policy?.configured || policy?.default_server_id) {
+        setStorageDefaultMode(policy.default_mode);
+        setStorageDefaultServerId(policy.default_server_id ?? '');
+        setStorageDefaultSharedTargetId(policy.default_shared_target_id ?? '');
+        setStoragePolicyConfigured(Boolean(policy.configured ?? true));
+        setCreateStorageMode(policy.default_mode);
+        setCreateStorageServerId(policy.default_server_id ?? '');
+      } else {
+        const sharedServer = servers.find((server) => server.shared_target);
+        const firstServer = sharedServer ?? servers[0];
+        setStorageDefaultMode('shared');
+        setStorageDefaultServerId(firstServer?.server_id ?? '');
+        setStorageDefaultSharedTargetId(sharedServer?.shared_target?.target_id ?? '');
+        setStoragePolicyConfigured(false);
+       setNewStorageServerId('');
+       setNewStorageServerName('');
+       setStorageSetupMessage('');
+        setCreateStorageMode('shared');
+        setCreateStorageServerId(firstServer?.server_id ?? '');
+      }
       setAdminMessage('נתוני המערכת עודכנו.');
     } catch (err) {
       setAdminMessage(err instanceof Error ? err.message : 'טעינת נתוני הניהול נכשלה.');
@@ -236,6 +302,35 @@ export default function PlatformAdminPage() {
   }, []);
 
   // Platform data is loaded only when the super admin explicitly opens platform management.
+
+
+  async function retryBusinessSync(operationId: string) {
+    setSyncRetryingId(operationId);
+    setAdminMessage('');
+    try {
+      const response = await fetch('/api/admin/business-sync-recovery/' + operationId + '/retry', {
+        method: 'POST',
+        cache: 'no-store',
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) {
+        const messages: Record<string, string> = {
+          business_sync_operation_not_recoverable: 'הפעולה כבר מתבצעת או שאינה ניתנת לשחזור כרגע.',
+          business_sync_pending_recovery: 'השחזור עדיין נכשל. הפעולה נשארה בתור לטיפול נוסף.',
+          domain_already_registered: 'הדומיין כבר משויך לעסק אחר. יש לבדוק את הבעלות לפני ניסיון נוסף.',
+        };
+        throw new Error(messages[data?.error] ?? data?.message ?? 'לא ניתן לשחזר את הפעולה כרגע.');
+      }
+      await loadAdminData();
+      setAdminMessage('הסנכרון שוחזר בהצלחה.');
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'השחזור נכשל.';
+      await loadAdminData();
+      setAdminMessage(message);
+    } finally {
+      setSyncRetryingId(null);
+    }
+  }
 
   async function updateBusinessStatus(id: string, status: string) {
     setAdminLoading(true); setAdminMessage('');
@@ -359,12 +454,23 @@ export default function PlatformAdminPage() {
   }
 
   async function executeDeletion(id: string) {
-    const backupReference = window.prompt('לפני מחיקה יש ליצור גיבוי למסד הנתונים ב-Railway, לוודא שניתן לשחזר/לקרוא אותו, ולהזין כאן מזהה גיבוי או אסמכתה (לפחות 8 תווים):');
+    const request = deletionRequests.find((item) => item.id === id);
+    const modeLabel = request?.storage_mode === 'shared' ? 'Shared — מסד משותף'
+      : request?.storage_mode === 'dedicated' ? 'Dedicated — מסד נפרד לעסק'
+      : 'מצב אחסון לא זוהה';
+    const serverLabel = request?.storage_server_name ?? request?.storage_server_id ?? 'שרת לא מזוהה';
+    const databaseLabel = request?.storage_database_name ?? request?.database_name ?? 'מסד לא מזוהה';
+    const targetSummary = `${modeLabel} · שרת: ${serverLabel} · מסד: ${databaseLabel}`;
+    const backupReference = window.prompt(
+      `לפני מחיקה יש ליצור גיבוי ליעד האחסון המדויק הבא, ולבדוק שניתן לקרוא ממנו/לשחזר ממנו:\n\n${targetSummary}\n\nהזן מזהה גיבוי או אסמכתה (לפחות 8 תווים). המערכת שומרת את ההצהרה והאסמכתה, אך אינה יוצרת או מאמתת את הגיבוי בעצמה:`,
+    );
     if (!backupReference || backupReference.trim().length < 8) {
-      setAdminMessage('המחיקה בוטלה. נדרשת אסמכתה לגיבוי מאומת.');
+      setAdminMessage('המחיקה בוטלה. נדרשת אסמכתה לגיבוי מאומת עבור יעד האחסון המוצג.');
       return;
     }
-    if (!window.confirm('אני מאשר/ת שיצרתי גיבוי Railway למסד הנתונים הייעודי, בדקתי שהוא תקין ושניתן לשחזר ממנו, והאסמכתה שהזנתי נכונה. המחיקה בלתי הפיכה. להמשיך?')) return;
+    if (!window.confirm(
+      `אני מאשר/ת שיצרתי ובדקתי גיבוי עבור היעד הבא, ושהאסמכתה שהזנתי נכונה:\n\n${targetSummary}\n\nידוע לי שהמערכת שומרת הצהרה זו אך אינה מאמתת טכנית את הגיבוי. המחיקה בלתי הפיכה. להמשיך?`,
+    )) return;
     setAdminLoading(true); setAdminMessage('');
     try {
       const response = await fetch(`/api/admin/deletion-requests/${id}/execute`, {
@@ -480,6 +586,65 @@ export default function PlatformAdminPage() {
           </div>}
         </section>
 
+
+        {(businessSyncRecovery.length > 0 || storageMappingRecovery.length > 0) && <section className="mb-6 rounded-2xl border border-amber-300 bg-white p-5 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-bold">התאוששות וסנכרון Registry</h2>
+              <p className="mt-1 text-xs text-slate-600">פעולות שלא הושלמו בין ה־Registry למסד העסק, או שיוכי אחסון שדורשים בדיקה.</p>
+            </div>
+            <button type="button" onClick={loadAdminData} disabled={adminLoading} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold disabled:opacity-50">רענון</button>
+          </div>
+          {businessSyncRecovery.length > 0 && <div className="mt-4 space-y-3">
+            <h3 className="text-sm font-semibold">פעולות סנכרון ממתינות ({businessSyncRecovery.length})</h3>
+            {businessSyncRecovery.map((operation) => <article key={operation.id} className="rounded-xl border border-amber-200 bg-amber-50 p-3">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="font-semibold">{operation.business_name ?? operation.slug ?? operation.tenant_id}</p>
+                  <p className="mt-1 text-xs text-slate-600">
+                    {operation.operation_type === 'business_status' ? 'שינוי סטטוס' : operation.operation_type === 'business_profile' ? 'עדכון פרטי עסק' : 'עדכון דומיין'}
+                    {' · '}{operation.resource_key}
+                    {operation.desired_action ? ' · ' + operation.desired_action : ''}
+                  </p>
+                  <p className="mt-1 text-xs text-slate-600">
+                    מצב: {operation.status === 'running' ? 'תהליך שפג תוקפו' : operation.status === 'pending' ? 'ממתין' : 'דורש טיפול'}
+                    {' · '}ניסיונות: {operation.attempts}
+                    {operation.last_error_code ? ' · ' + operation.last_error_code : ''}
+                  </p>
+                  <p className="mt-1 break-all font-mono text-[10px] text-slate-500" dir="ltr">{operation.id}</p>
+                </div>
+                <button type="button" disabled={adminLoading || syncRetryingId !== null} onClick={() => retryBusinessSync(operation.id)} className="rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">
+                  {syncRetryingId === operation.id ? 'משחזר…' : 'ניסיון שחזור'}
+                </button>
+              </div>
+            </article>)}
+          </div>}
+          {storageMappingRecovery.length > 0 && <div className="mt-4 space-y-2">
+            <h3 className="text-sm font-semibold">שיוכי אחסון חריגים ({storageMappingRecovery.length})</h3>
+            {storageMappingRecovery.map((mapping) => <div key={mapping.tenant_id} className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+              <p className="text-sm font-semibold">{mapping.slug ?? mapping.tenant_id}</p>
+              <p className="mt-1 text-xs text-slate-600">
+                {mapping.mapping_status === 'missing_mapping' ? 'חסר שיוך אחסון'
+                  : mapping.mapping_status === 'legacy_mapping' ? 'מיפוי ישן שטרם הומר לשיוך מנורמל'
+                  : mapping.mapping_status === 'legacy_mapping_mismatch' ? 'סתירה בין המיפוי המנורמל למיפוי הישן'
+                  : mapping.mapping_status === 'invalid_database_name' ? 'שם מסד הנתונים אינו תואם לעסק'
+                  : mapping.mapping_status === 'server_disabled' ? 'שרת האחסון אינו פעיל'
+                  : mapping.mapping_status === 'target_not_ready' ? 'יעד האחסון עדיין אינו מוכן'
+                  : mapping.mapping_status === 'missing_target' ? 'יעד האחסון חסר'
+                  : mapping.mapping_status === 'missing_server' ? 'שרת האחסון חסר'
+                  : mapping.mapping_status === 'orphan_mapping' ? 'מיפוי ישן ללא עסק תואם'
+                  : mapping.mapping_status}
+              </p>
+              <p className="mt-1 break-all font-mono text-xs text-slate-500" dir="ltr">
+                {mapping.storage_mode ? mapping.storage_mode.toUpperCase() + ' · ' : 'LEGACY · '}
+                {mapping.server_id ?? 'unknown server'} · {mapping.database_name ?? 'missing mapping'}
+                {mapping.target_state ? ' · ' + mapping.target_state : ''}
+                {mapping.expected_database_name ? ' → ' + mapping.expected_database_name : ''}
+              </p>
+            </div>)}
+          </div>}
+        </section>}
+
         {businesses.length > 0 && <section className="mb-6 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-bold">עסקים ({filteredBusinesses.length} מתוך {businesses.length})</h2><button type="button" onClick={loadAdminData} disabled={adminLoading} className="text-sm font-semibold text-blue-700 underline">רענון הרשימה</button></div>
           <div className="grid gap-2 sm:grid-cols-4">
@@ -492,7 +657,7 @@ export default function PlatformAdminPage() {
           {filteredBusinesses.length===0 && <p className="rounded-xl bg-white p-4 text-sm text-slate-500">לא נמצאו עסקים התואמים לסינון.</p>}
           {filteredBusinesses.map(business => <article key={business.id} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
-              <div><h3 className="font-bold">{business.name}</h3><p className="mt-1 text-xs text-slate-500" dir="ltr">/biz/{business.slug}</p>
+              <div><h3 className="font-bold">{business.name}</h3><p className="mt-1 text-xs text-slate-500" dir="ltr">/biz/{business.slug}</p><p className="mt-1 text-xs text-slate-600">אחסון: {business.storage_mode === 'shared' ? 'Shared' : 'Dedicated'} · שרת: {business.storage_server_id ?? 'primary'}</p>
                 <p className="mt-1 text-xs text-slate-500">{business.owner_email ?? business.email ?? 'ללא מייל בעלים'} · {business.owner_phone ?? business.phone ?? 'ללא טלפון'}</p>
                 <p className="mt-1 text-xs">{business.owner_email ? <>אימות מייל בעלים: <span className={business.owner_email_verified?'text-emerald-700':'text-amber-700'}>{business.owner_email_verified?'מאומת':'לא אומת'}</span></> : <span className="text-slate-500">לעסק אין חשבון בעלים משויך</span>}</p></div>
               <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold">{business.status === 'active' ? 'פעיל' : business.status === 'suspended' ? 'חסום' : business.status}</span>
@@ -541,16 +706,20 @@ export default function PlatformAdminPage() {
           </article>)}
         </section>}
 
-        {deletionRequests.length > 0 && <section className="mb-6 rounded-2xl border border-amber-200 bg-white p-5 shadow-sm">
-          <h2 className="font-bold">בקשות מחיקה ממתינות ({deletionRequests.length})</h2>
+        {deletionRequests.some((request) => request.status === 'pending' || request.status === 'approved') && <section className="mb-6 rounded-2xl border border-amber-200 bg-white p-5 shadow-sm">
+          <h2 className="font-bold">בקשות מחיקה לטיפול ({deletionRequests.filter((request) => request.status === 'pending' || request.status === 'approved').length})</h2>
           <div className="mt-3 space-y-3">
-            {deletionRequests.map(request => <div key={request.id} className="rounded-xl bg-amber-50 p-3">
+            {deletionRequests.filter((request) => request.status === 'pending' || request.status === 'approved').map(request => <div key={request.id} className="rounded-xl bg-amber-50 p-3">
               <p className="font-semibold">{request.business_name}</p><p className="mt-1 text-xs text-slate-600">{request.owner_email ?? 'ללא חשבון בעלים'}{request.owner_phone ? ` · ${request.owner_phone}` : ''}</p>
               {request.reason && <p className="mt-2 text-sm">{request.reason}</p>}
+              <p className="mt-2 text-xs text-slate-700">{request.storage_mode === 'shared' ? 'Shared' : request.storage_mode === 'dedicated' ? 'Dedicated' : 'אחסון לא מזוהה'} · {request.storage_server_name ?? request.storage_server_id ?? 'שרת לא מזוהה'} · {request.storage_database_name ?? request.database_name ?? 'מסד לא מזוהה'}</p>
               <p className="mt-2 text-xs font-semibold text-amber-900">{request.status === 'approved' ? 'אושרה — העסק חסום וממתין למחיקה מלאה' : 'ממתינה לאישור'}</p>
+              {request.storage_operation_id && <p className="mt-1 break-all text-xs text-slate-600">פעולת אחסון: <span dir="ltr" className="font-mono">{request.storage_operation_id}</span> · מצב: {request.storage_operation_status ?? 'לא זמין'} · פריטי מדיה: {request.media_manifest_count ?? 0}</p>}
+              {request.storage_operation_last_error && <p className="mt-1 break-words text-xs text-red-800">שגיאת הניסיון האחרון: {request.storage_operation_last_error}</p>}
               <div className="mt-3 flex flex-wrap gap-2">
                 {request.status === 'approved' ? <>
-                  <button type="button" disabled={adminLoading} onClick={()=>executeDeletion(request.id)} className="rounded-lg bg-red-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">ביצוע מחיקה מלאה</button>
+                  {request.storage_operation_status === 'failed' && <span className="self-center text-xs font-semibold text-red-800">הניסיון הקודם נכשל — ניתן לנסות שוב לאחר בדיקה</span>}
+                  <button type="button" disabled={adminLoading} onClick={()=>executeDeletion(request.id)} className="rounded-lg bg-red-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">ביצוע / ניסיון מחיקה</button>
                 </> : <>
                   <button type="button" disabled={adminLoading} onClick={()=>reviewDeletion(request.id,'approve')} className="rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">אישור והקפאת העסק</button>
                   <button type="button" disabled={adminLoading} onClick={()=>reviewDeletion(request.id,'reject')} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold disabled:opacity-50">דחיית בקשה</button>
@@ -559,6 +728,200 @@ export default function PlatformAdminPage() {
             </div>)}
           </div>
         </section>}
+        {deletionRequests.some((request) => !['pending', 'approved'].includes(request.status)) && <section className="mb-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <h2 className="font-bold">היסטוריית מחיקות ({deletionRequests.filter((request) => !['pending', 'approved'].includes(request.status)).length})</h2>
+          <div className="mt-3 space-y-3">
+            {deletionRequests.filter((request) => !['pending', 'approved'].includes(request.status)).map(request => <article key={request.id} className="rounded-xl border border-slate-200 p-3">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <p className="font-semibold">{request.business_name || request.business_slug || 'עסק ללא שם שמור'}</p>
+                  <p className="mt-1 text-xs text-slate-600">{request.status === 'completed' ? 'המחיקה הושלמה' : request.status === 'rejected' ? 'הבקשה נדחתה' : request.status === 'cancelled' ? 'הבקשה בוטלה' : request.status}</p>
+                </div>
+                <p className="text-xs text-slate-500">{request.completed_at ? new Date(request.completed_at).toLocaleString('he-IL') : request.reviewed_at ? new Date(request.reviewed_at).toLocaleString('he-IL') : new Date(request.requested_at).toLocaleString('he-IL')}</p>
+              </div>
+              <p className="mt-2 text-xs text-slate-600">{request.storage_mode === 'shared' ? 'Shared' : request.storage_mode === 'dedicated' ? 'Dedicated' : 'אחסון לא ידוע'} · {request.storage_server_name ?? request.storage_server_id ?? 'שרת לא ידוע'} · {request.storage_database_name ?? request.database_name ?? 'מסד לא זמין'}</p>
+              <p className="mt-1 text-xs text-slate-600">מזהה בקשה: <span dir="ltr" className="font-mono">{request.id}</span></p>
+              {request.storage_operation_id && <p className="mt-1 break-all text-xs text-slate-600">פעולת אחסון: <span dir="ltr" className="font-mono">{request.storage_operation_id}</span> · מצב: {request.storage_operation_status ?? 'לא זמין'}</p>}
+              <p className="mt-1 text-xs text-slate-600">פריטי מדיה במניפסט: {request.media_manifest_count ?? 0}</p>
+              {request.backup_verified_at && <p className="mt-1 break-words text-xs text-slate-600">הצהרת גיבוי נשמרה: {new Date(request.backup_verified_at).toLocaleString('he-IL')} · אסמכתה: {request.backup_reference ?? 'לא נשמרה'}</p>}
+              {request.storage_operation_last_error && <p className="mt-2 break-words text-xs text-red-800">שגיאת פעולה: {request.storage_operation_last_error}</p>}
+              {request.review_note && <p className="mt-2 text-xs text-slate-600">הערת טיפול: {request.review_note}</p>}
+            </article>)}
+          </div>
+        </section>}
+
+        <section className="mb-6 space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
+          <div>
+            <h2 className="text-lg font-bold">שרתי אחסון ויעדי Shared</h2>
+            <p className="mt-1 text-sm leading-6 text-slate-600">רושמים כאן שרת PostgreSQL שהוגדר מראש בסודות הסביבה של השרת. אין להזין סיסמאות או כתובות חיבור במסך הזה.</p>
+            <p className="mt-1 text-xs leading-5 text-slate-500" dir="ltr">For non-primary servers configure STORAGE_SERVER_{'{SERVER_ID}'}_ADMIN_DATABASE_URL and STORAGE_SERVER_{'{SERVER_ID}'}_DATABASE_URL. For primary, DATABASE_ADMIN_URL and APP_DATABASE_URL are used.</p>
+          </div>
+          <form className="grid gap-3 sm:grid-cols-4" onSubmit={async (event) => {
+            event.preventDefault();
+            setStorageServerSaving(true);
+            setStorageSetupMessage('');
+            try {
+              const response = await fetch('/api/admin/storage/servers', {
+                method: 'POST', headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({
+                  server_id: newStorageServerId.trim().toLowerCase(),
+                  display_name: newStorageServerName.trim(),
+                  provider: newStorageProvider || null,
+                }),
+                cache: 'no-store',
+              });
+              const data = await response.json().catch(() => null);
+              if (!response.ok) throw new Error(data?.message ?? data?.error ?? 'רישום שרת האחסון נכשל.');
+              const optionsResponse = await fetch('/api/admin/storage/creation-options', { cache: 'no-store' });
+              const optionsData = await optionsResponse.json().catch(() => null);
+              if (!optionsResponse.ok) throw new Error(optionsData?.message ?? optionsData?.error ?? 'רענון רשימת השרתים נכשל.');
+              const servers = (optionsData?.servers ?? []) as StorageCreationServer[];
+              setStorageServers(servers);
+              setStorageDefaultServerId((current) => current || newStorageServerId.trim().toLowerCase());
+              setCreateStorageServerId((current) => current || newStorageServerId.trim().toLowerCase());
+              setStorageSetupMessage('השרת נרשם וחיבור מנהל נבדק בהצלחה. השלב הבא הוא אתחול יעד Shared.');
+              setNewStorageServerId('');
+              setNewStorageServerName('');
+            } catch (error) {
+              setStorageSetupMessage(error instanceof Error ? error.message : 'רישום שרת האחסון נכשל.');
+            } finally {
+              setStorageServerSaving(false);
+            }
+          }}>
+            <label className="block text-sm font-semibold">מזהה שרת
+              <input required pattern="[a-z][a-z0-9_-]{0,62}" value={newStorageServerId} onChange={(event) => setNewStorageServerId(event.target.value.toLowerCase())} placeholder="railway-eu" className="mt-2 w-full rounded-xl border border-slate-300 px-3 py-3 font-normal" dir="ltr" />
+            </label>
+            <label className="block text-sm font-semibold">שם לתצוגה
+              <input required minLength={1} maxLength={120} value={newStorageServerName} onChange={(event) => setNewStorageServerName(event.target.value)} placeholder="Railway Europe" className="mt-2 w-full rounded-xl border border-slate-300 px-3 py-3 font-normal" />
+            </label>
+            <label className="block text-sm font-semibold">ספק
+              <select value={newStorageProvider} onChange={(event) => setNewStorageProvider(event.target.value)} className="mt-2 w-full rounded-xl border border-slate-300 px-3 py-3 font-normal">
+                <option value="railway">Railway</option>
+                <option value="supabase">Supabase</option>
+                <option value="neon">Neon</option>
+                <option value="other">אחר / PostgreSQL</option>
+              </select>
+            </label>
+            <div className="flex items-end">
+              <button type="submit" disabled={storageServerSaving || !newStorageServerId.trim() || !newStorageServerName.trim()} className="w-full rounded-xl bg-slate-900 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50">{storageServerSaving ? 'בודק ורושם…' : 'בדיקת חיבור ורישום שרת'}</button>
+            </div>
+          </form>
+          {storageServers.length > 0 && <div className="space-y-2">
+            {storageServers.map((server) => <div key={server.server_id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-3">
+              <div><p className="font-semibold">{server.display_name}</p><p className="text-xs text-slate-500" dir="ltr">{server.server_id} · {server.provider ?? 'PostgreSQL'}</p>
+                <p className="text-xs text-slate-600">{server.shared_target ? 'יעד Shared מוכן: ' + server.shared_target.database_name : 'עדיין אין יעד Shared מוכן'}</p></div>
+              {!server.shared_target && <button type="button" disabled={sharedTargetCreatingId !== null} onClick={async () => {
+                setSharedTargetCreatingId(server.server_id);
+                setStorageSetupMessage('');
+                try {
+                  const response = await fetch('/api/admin/storage/shared-target', {
+                    method: 'POST', headers: { 'content-type': 'application/json' },
+                    body: JSON.stringify({ server_id: server.server_id }),
+                    cache: 'no-store',
+                  });
+                  const data = await response.json().catch(() => null);
+                  if (!response.ok) throw new Error(data?.message ?? data?.error ?? 'אתחול יעד Shared נכשל.');
+                  const [optionsResponse, policyResponse] = await Promise.all([
+                    fetch('/api/admin/storage/creation-options', { cache: 'no-store' }),
+                    fetch('/api/admin/storage/default-policy', { cache: 'no-store' }),
+                  ]);
+                  const [optionsData, policyData] = await Promise.all([
+                    optionsResponse.json().catch(() => null),
+                    policyResponse.json().catch(() => null),
+                  ]);
+                  if (!optionsResponse.ok) throw new Error(optionsData?.message ?? optionsData?.error ?? 'רענון רשימת השרתים נכשל.');
+                  const servers = (optionsData?.servers ?? []) as StorageCreationServer[];
+                  setStorageServers(servers);
+                  const policy = policyData?.policy as StorageDefaultPolicy | undefined;
+                  if (policy?.configured || policy?.default_server_id) {
+                    setStoragePolicyConfigured(Boolean(policy.configured));
+                    setStorageDefaultMode(policy.default_mode);
+                    setStorageDefaultServerId(policy.default_server_id ?? '');
+                    setStorageDefaultSharedTargetId(policy.default_shared_target_id ?? '');
+                    setCreateStorageMode(policy.default_mode);
+                    setCreateStorageServerId(policy.default_server_id ?? '');
+                  }
+                  const updated = servers.find((item) => item.server_id === server.server_id);
+                  if (updated?.shared_target) {
+                    if (!storageDefaultServerId || storageDefaultServerId === server.server_id) {
+                      setStorageDefaultServerId(server.server_id);
+                      setStorageDefaultSharedTargetId(updated.shared_target.target_id);
+                    }
+                    if (!createStorageServerId) setCreateStorageServerId(server.server_id);
+                  }
+                  setStorageSetupMessage('יעד Shared נוצר, הסכמה הותקנה, בדיקות RLS וחיבור runtime עברו. ניתן לבחור אותו כברירת מחדל.');
+                } catch (error) {
+                  setStorageSetupMessage(error instanceof Error ? error.message : 'אתחול יעד Shared נכשל.');
+                } finally {
+                  setSharedTargetCreatingId(null);
+                }
+              }} className="rounded-xl border border-indigo-300 px-4 py-2 text-sm font-semibold text-indigo-800 disabled:opacity-50">{sharedTargetCreatingId === server.server_id ? 'מאתחל מסד…' : 'אתחול יעד Shared'}</button>}
+            </div>)}
+          </div>}
+          {storageSetupMessage && <p role="status" className="text-sm text-slate-700">{storageSetupMessage}</p>}
+        </section>
+
+        <section className="mb-6 space-y-4 rounded-2xl border border-indigo-200 bg-white p-5 shadow-sm sm:p-7">
+          <div>
+            <h2 className="text-lg font-bold">ברירת מחדל לאחסון עסקים חדשים</h2>
+            <p className="mt-1 text-sm leading-6 text-slate-600">ברירת המחדל היא Shared. אפשר לשנות אותה כאן; השינוי נשמר ב־Registry ומשפיע על יצירות חדשות בלבד. עסקים קיימים אינם מועברים או משתנים.</p>
+            {!storagePolicyConfigured && <p className="mt-2 text-sm text-amber-800">מדיניות ברירת המחדל עדיין לא נשמרה. יש לבחור שרת ויעד Shared מוכן לפני שמירת המדיניות.</p>}
+          </div>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <label className="block text-sm font-semibold">מצב ברירת מחדל
+              <select value={storageDefaultMode} onChange={(event) => setStorageDefaultMode(event.target.value as 'shared' | 'dedicated')} className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-3">
+                <option value="shared">Shared — מסד משותף</option>
+                <option value="dedicated">Dedicated — מסד נפרד לכל עסק</option>
+              </select>
+            </label>
+            <label className="block text-sm font-semibold">שרת אחסון
+              <select value={storageDefaultServerId} onChange={(event) => {
+                const serverId = event.target.value;
+                setStorageDefaultServerId(serverId);
+                const server = storageServers.find((item) => item.server_id === serverId);
+                setStorageDefaultSharedTargetId(server?.shared_target?.target_id ?? '');
+              }} className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-3" required>
+                <option value="">בחירת שרת</option>
+                {storageServers.map((server) => <option key={server.server_id} value={server.server_id} disabled={storageDefaultMode === 'shared' && !server.shared_target}>{server.display_name}</option>)}
+              </select>
+            </label>
+            {storageDefaultMode === 'shared' && <label className="block text-sm font-semibold">יעד Shared מוכן
+              <select value={storageDefaultSharedTargetId} onChange={(event) => setStorageDefaultSharedTargetId(event.target.value)} className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-3" required>
+                <option value="">בחירת יעד Shared</option>
+                {storageServers.filter((server) => server.server_id === storageDefaultServerId && server.shared_target).map((server) => <option key={server.shared_target!.target_id} value={server.shared_target!.target_id}>{server.shared_target!.database_name}</option>)}
+              </select>
+            </label>}
+          </div>
+          {storageDefaultMode === 'shared' && !storageServers.some((server) => server.server_id === storageDefaultServerId && server.shared_target) && <p className="text-sm text-amber-800">בשרת שנבחר עדיין אין יעד Shared שסומן כמוכן. לא ניתן לשמור אותו כברירת מחדל.</p>}
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="button" disabled={storagePolicySaving || !storageDefaultServerId || (storageDefaultMode === 'shared' && !storageDefaultSharedTargetId)} onClick={async () => {
+              setStoragePolicySaving(true);
+              setAdminMessage('');
+              try {
+                const response = await fetch('/api/admin/storage/default-policy', {
+                  method: 'PUT', headers: { 'content-type': 'application/json' },
+                  body: JSON.stringify({
+                    default_mode: storageDefaultMode,
+                    default_server_id: storageDefaultServerId,
+                    default_shared_target_id: storageDefaultMode === 'shared' ? storageDefaultSharedTargetId : null,
+                  }),
+                  cache: 'no-store',
+                });
+                const data = await response.json().catch(() => null);
+                if (!response.ok) throw new Error(data?.message ?? data?.error ?? 'שמירת מדיניות האחסון נכשלה.');
+                setStoragePolicyConfigured(true);
+                setCreateStorageMode(storageDefaultMode);
+                setCreateStorageServerId(storageDefaultServerId);
+                setAdminMessage('ברירת המחדל לאחסון נשמרה. היא תחול על יצירות חדשות בלבד.');
+              } catch (error) {
+                setAdminMessage(error instanceof Error ? error.message : 'שמירת מדיניות האחסון נכשלה.');
+              } finally {
+                setStoragePolicySaving(false);
+              }
+            }} className="rounded-xl bg-indigo-700 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50">{storagePolicySaving ? 'שומר…' : 'שמירת ברירת המחדל'}</button>
+            <span className="text-xs text-slate-500">השרתים מוצגים רק אם הם מופעלים ברישום האחסון.</span>
+          </div>
+        </section>
 
         <form onSubmit={submit} className="space-y-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
           <div>
@@ -580,6 +943,28 @@ export default function PlatformAdminPage() {
             </div>
           </div>
 
+          <div className="grid gap-3 rounded-xl border border-indigo-100 bg-indigo-50/50 p-4 sm:grid-cols-2">
+            <label className="block text-sm font-semibold">אופן אחסון לעסק הזה
+              <select value={createStorageMode} onChange={(event) => setCreateStorageMode(event.target.value as 'shared' | 'dedicated')} className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-3">
+                <option value="shared">Shared — מסד משותף</option>
+                <option value="dedicated">Dedicated — מסד נפרד</option>
+              </select>
+            </label>
+            <label className="block text-sm font-semibold">שרת אחסון לעסק הזה
+              <select value={createStorageServerId} onChange={(event) => setCreateStorageServerId(event.target.value)} required className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-3">
+                <option value="">בחירת שרת</option>
+                {storageServers.map((server) => <option key={server.server_id} value={server.server_id}>
+                  {server.display_name}{createStorageMode === 'shared' && !server.shared_target ? ' — ללא יעד Shared מוכן' : ''}
+                </option>)}
+              </select>
+            </label>
+            <p className="text-xs leading-5 text-slate-600 sm:col-span-2">
+              {createStorageMode === 'shared'
+                ? 'העסק יוקם בתוך יעד Shared המוכן של השרת שנבחר. עסקים אחרים יכולים להשתמש באותו מסד תוך הפרדה לפי tenant_id.'
+                : 'לעסק יוקם מסד Dedicated נפרד בשרת שנבחר.'}
+              {' '}בחירה זו חלה רק על העסק החדש ואינה משנה את ברירת המחדל או עסקים קיימים.
+            </p>
+          </div>
           <PalettePicker value={palette} onChange={setPalette} />
           <StorefrontDesignPicker theme={storefrontTheme} onThemeChange={setStorefrontTheme} galleryLayout={galleryLayout} onGalleryLayoutChange={setGalleryLayout} productLayout={productLayout} onProductLayoutChange={setProductLayout} serviceLayout={serviceLayout} onServiceLayoutChange={setServiceLayout} />
 
@@ -607,7 +992,7 @@ export default function PlatformAdminPage() {
 
           {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
 
-          <button type="submit" disabled={loading}
+          <button type="submit" disabled={loading || !createStorageServerId || (createStorageMode === 'shared' && !storageServers.some((server) => server.server_id === createStorageServerId && server.shared_target))}
             className="w-full rounded-xl bg-blue-700 px-4 py-3 font-semibold text-white transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-60">
             {loading ? 'יוצר מסד ומקים את העסק…' : 'יצירת העסק והקישורים'}
           </button>

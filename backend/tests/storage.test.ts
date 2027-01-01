@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DeleteObjectsCommand } from '@aws-sdk/client-s3';
-import { createS3Storage } from '../src/storage';
+// storage.ts validates the application environment at module load. These tests
+// exercise only the injected S3 client and must not require a real database.
+process.env.APP_DATABASE_URL ??= 'postgres://test:test@127.0.0.1:5432/btime_test';
+process.env.MEDIA_BASE_URL ??= 'https://media.example.test';
 
 test('S3 storage treats per-object DeleteObjects errors as a failed deletion', async () => {
+  const { createS3Storage } = await import('../src/storage');
   const sent: unknown[] = [];
   const storage = createS3Storage({
     async send(command: any) {
@@ -27,6 +31,7 @@ test('S3 storage treats per-object DeleteObjects errors as a failed deletion', a
 });
 
 test('S3 storage accepts a complete DeleteObjects response and skips empty batches', async () => {
+  const { createS3Storage } = await import('../src/storage');
   let calls = 0;
   const storage = createS3Storage({
     async send() {

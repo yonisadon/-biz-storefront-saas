@@ -1,4 +1,5 @@
-CREATE ROLE app_runtime NOLOGIN;
+CREATE ROLE app_runtime NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+CREATE ROLE app_superadmin NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE BYPASSRLS;
 CREATE SCHEMA app;
 
 CREATE OR REPLACE FUNCTION app.current_tenant_id()
@@ -20,6 +21,13 @@ CREATE TABLE public.businesses (
 INSERT INTO public.businesses (id, name) VALUES
   ('00000000-0000-0000-0000-000000000101', 'Tenant One'),
   ('00000000-0000-0000-0000-000000000102', 'Tenant Two');
+
+CREATE TABLE public.products (
+  id uuid PRIMARY KEY,
+  tenant_id uuid NOT NULL REFERENCES public.businesses(id) ON DELETE CASCADE,
+  kind text NOT NULL,
+  name text NOT NULL
+);
 
 CREATE TABLE public.media_assets (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -47,14 +55,23 @@ CREATE TABLE public.leads (
 CREATE TABLE public.appointments (
   id uuid PRIMARY KEY,
   tenant_id uuid NOT NULL REFERENCES public.businesses(id) ON DELETE CASCADE,
-  customer_phone text NOT NULL
+  customer_phone text NOT NULL,
+  start_at timestamptz NOT NULL,
+  end_at timestamptz NOT NULL,
+  status text NOT NULL DEFAULT 'reserved',
+  CHECK (end_at > start_at)
 );
+ALTER TABLE public.appointments
+  ADD CONSTRAINT appointments_no_reserved_overlap
+  EXCLUDE USING gist (tstzrange(start_at, end_at, '[)') WITH &&)
+  WHERE (status = 'reserved');
 CREATE TABLE public.waitlist_entries (
   id uuid PRIMARY KEY,
   tenant_id uuid NOT NULL REFERENCES public.businesses(id) ON DELETE CASCADE,
   customer_name text NOT NULL,
   customer_phone text NOT NULL,
   service_ids uuid[] NOT NULL,
+  service_names text[] NOT NULL,
   preferred_date date NOT NULL,
   preferred_time time,
   status text NOT NULL

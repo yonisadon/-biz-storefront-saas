@@ -1,24 +1,20 @@
 import pg from 'pg';
-import { applyTenantMigrations, getPendingTenantMigrations } from '../src/tenantMigrations';
+import { applyTenantMigrations, getLatestTenantMigrationVersion, getPendingTenantMigrations } from '../src/tenantMigrations';
 import { isTenantMigrationAuthorizedWithoutBackup } from '../src/tenantMigrationPolicy';
 import { assertTenantRlsSecurity } from '../src/tenantRlsPostflight';
+import { isTenantAwareAppointmentOverlapDefinition } from '../src/appointmentOverlap';
+import { adminConnectionStringForTarget } from '../src/storageAdminResolver';
+import { groupTenantSchemaMigrationTargets, type TenantSchemaMigrationAssignment } from '../src/tenantSchemaMigrationTargets';
 
-const adminUrl = process.env.DATABASE_ADMIN_URL;
 const registryUrl = process.env.SUPERADMIN_DATABASE_URL;
 const ssl = process.env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined;
 
-if (!adminUrl || !registryUrl) {
-  throw new Error('DATABASE_ADMIN_URL and SUPERADMIN_DATABASE_URL are required');
+if (!registryUrl) {
+  throw new Error('SUPERADMIN_DATABASE_URL is required');
 }
 
-function databaseUrl(databaseName: string): string {
-  const url = new URL(adminUrl!);
-  url.pathname = `/${databaseName}`;
-  return url.toString();
-}
-
-function expectedDatabaseName(tenantId: string): string {
-  return `biz_${tenantId.replace(/-/g, '').slice(0, 24)}`;
+function databaseUrl(serverId: string, databaseName: string): string {
+  return adminConnectionStringForTarget(serverId, databaseName, process.env);
 }
 
 const TRANSIENT_DB_CODES = new Set([
@@ -62,26 +58,64 @@ async function connect(connectionString: string, label: string): Promise<pg.Clie
 async function main() {
   const registry = await connect(registryUrl!, 'tenant registry');
   try {
-    const result = await registry.query(
-      'SELECT tenant_id, database_name FROM app.tenant_databases ORDER BY tenant_id',
-    );
-    const tenants = result.rows as { tenant_id: string; database_name: string }[];
+    let assignments: TenantSchemaMigrationAssignment[];
+    try {
+      const result = await registry.query(
+        `SELECT b.id::text AS tenant_id, td.database_name AS legacy_database_name,
+                a.assigned_by, a.tenant_id IS NOT NULL AS has_assignment, a.storage_mode, t.server_id,
+                t.database_name AS target_database_name, t.lifecycle_state,
+                t.schema_version, t.readiness_verified_at, s.enabled AS server_enabled
+           FROM public.businesses b
+           LEFT JOIN app.tenant_databases td ON td.tenant_id = b.id
+           LEFT JOIN app.tenant_storage_assignments a ON a.tenant_id = b.id
+           LEFT JOIN app.storage_targets t ON t.target_id = a.target_id
+           LEFT JOIN app.storage_servers s ON s.server_id = t.server_id
+          WHERE td.tenant_id IS NOT NULL OR a.tenant_id IS NOT NULL
+          ORDER BY b.id`,
+      );
+      assignments = result.rows.map((row) => ({
+        tenantId: row.tenant_id as string,
+        legacyDatabaseName: row.legacy_database_name as string | null,
+        assignedBy: row.assigned_by as string | null,
+        hasAssignment: row.has_assignment as boolean,
+        storageMode: row.storage_mode as string | null,
+        serverId: row.server_id as string | null,
+        targetDatabaseName: row.target_database_name as string | null,
+        lifecycleState: row.lifecycle_state as string | null,
+        schemaVersion: row.schema_version as string | null,
+        readinessVerifiedAt: row.readiness_verified_at as string | Date | null,
+        serverEnabled: row.server_enabled as boolean | null,
+      }));
+    } catch (error) {
+      const code = (error as { code?: string }).code;
+      if (code !== '42P01' && code !== '3F000') throw error;
+      // Before Registry migration 044 exists, retain the legacy Dedicated-only
+      // inventory. This keeps the pre-migration workflow backward compatible.
+      const legacy = await registry.query(
+        'SELECT tenant_id, database_name FROM app.tenant_databases ORDER BY tenant_id',
+      );
+      assignments = legacy.rows.map((row) => ({
+        tenantId: row.tenant_id as string,
+        legacyDatabaseName: row.database_name as string,
+        hasAssignment: false,
+      }));
+    }
 
-    if (!tenants.length) {
-      console.log('No tenant databases are registered; nothing to migrate.');
+    const targets = groupTenantSchemaMigrationTargets(assignments);
+    if (!targets.length) {
+      console.log('No tenant storage targets are registered; nothing to migrate.');
       return;
     }
 
-    // Preflight every mapped DB before changing any of them.
-    const pendingByTenant = new Map<string, string[]>();
-    for (const tenant of tenants) {
-      if (tenant.database_name !== expectedDatabaseName(tenant.tenant_id)) {
-        throw new Error(`Unexpected database mapping for tenant ${tenant.tenant_id}; stopped before applying migrations.`);
-      }
-      const db = await connect(databaseUrl(tenant.database_name), `tenant database ${tenant.database_name}`);
+    // Schema migrations and their postflight run once per physical database.
+    // Each logical tenant is still checked independently before any changes.
+    const pendingByTarget = new Map<string, string[]>();
+    for (const target of targets) {
+      const targetKey = JSON.stringify([target.serverId, target.databaseName]);
+      const db = await connect(databaseUrl(target.serverId, target.databaseName), `tenant target ${target.serverId}/${target.databaseName}`);
       try {
         const pendingMigrations = await getPendingTenantMigrations(db);
-        pendingByTenant.set(tenant.database_name, pendingMigrations);
+        pendingByTarget.set(targetKey, pendingMigrations);
         const schema = await db.query(
           `SELECT to_regclass('public.businesses') AS businesses,
                   to_regclass('public.products') AS products,
@@ -90,12 +124,14 @@ async function main() {
         );
         const row = schema.rows[0];
         if (!row.businesses || !row.products || !row.leads || !row.portfolio_images) {
-          throw new Error(`Tenant database ${tenant.database_name} is missing expected core tables; stopped before applying migrations.`);
+          throw new Error(`Tenant database ${target.databaseName} is missing expected core tables; stopped before applying migrations.`);
         }
 
-        const tenantRow = await db.query('SELECT id FROM public.businesses WHERE id = $1', [tenant.tenant_id]);
-        if (!tenantRow.rowCount) {
-          throw new Error(`Tenant database ${tenant.database_name} does not contain its mapped business row; stopped before applying migrations.`);
+        for (const tenantId of target.tenantIds) {
+          const tenantRow = await db.query('SELECT id FROM public.businesses WHERE id = $1', [tenantId]);
+          if (!tenantRow.rowCount) {
+            throw new Error(`Tenant target ${target.databaseName} does not contain mapped business row ${tenantId}; stopped before applying migrations.`);
+          }
         }
 
         const columnResult = await db.query(
@@ -112,7 +148,7 @@ async function main() {
         );
         for (const required of ['leads.customer_name', 'leads.customer_phone']) {
           if (!columns.has(required)) {
-            throw new Error(`Tenant database ${tenant.database_name} is missing required column ${required}; stopped before applying migrations.`);
+            throw new Error(`Tenant database ${target.databaseName} is missing required column ${required}; stopped before applying migrations.`);
           }
         }
         for (const [name, expectedType] of [
@@ -120,7 +156,7 @@ async function main() {
         ] as const) {
           const column = columns.get(name);
           if (column && column.data_type !== expectedType) {
-            throw new Error(`Tenant database ${tenant.database_name} has unexpected type for ${name}; expected ${expectedType}, found ${column.data_type}. Stopped before applying migrations.`);
+            throw new Error(`Tenant database ${target.databaseName} has unexpected type for ${name}; expected ${expectedType}, found ${column.data_type}. Stopped before applying migrations.`);
           }
         }
 
@@ -135,7 +171,7 @@ async function main() {
           const foundValues = [...new Set(definition.match(/\d+/g) ?? [])].sort((a, b) => Number(a) - Number(b));
           const expectedValues = ['15', '30', '45', '60', '90', '120', '180', '240'];
           if (JSON.stringify(foundValues) !== JSON.stringify(expectedValues)) {
-            throw new Error(`Tenant database ${tenant.database_name} has an unexpected appointment duration constraint; stopped before applying migrations.`);
+            throw new Error(`Tenant database ${target.databaseName} has an unexpected appointment duration constraint; stopped before applying migrations.`);
           }
         }
 
@@ -147,7 +183,7 @@ async function main() {
                  OR appointment_duration_minutes NOT IN (15, 30, 45, 60, 90, 120, 180, 240)`,
           );
           if (invalidDurations.rows[0].n > 0) {
-            throw new Error(`Tenant database ${tenant.database_name} contains appointment durations outside the supported set; stopped before applying migrations.`);
+            throw new Error(`Tenant database ${target.databaseName} contains appointment durations outside the supported set; stopped before applying migrations.`);
           }
         }
       } finally {
@@ -155,13 +191,13 @@ async function main() {
       }
     }
 
-    console.log(`Preflight passed for ${tenants.length} tenant database(s).`);
+    console.log(`Preflight passed for ${targets.length} physical target(s) covering ${targets.reduce((count, target) => count + target.tenantIds.length, 0)} tenant(s).`);
     const applyRequested = process.argv.includes('--apply');
     if (!applyRequested) {
       console.log('Dry run only: no changes were made. Use the explicit --apply flag only in the configured Railway pre-deploy migration step.');
       return;
     }
-    const pendingCount = [...pendingByTenant.values()].reduce((sum, files) => sum + files.length, 0);
+    const pendingCount = [...pendingByTarget.values()].reduce((sum, files) => sum + files.length, 0);
     if (pendingCount === 0) {
       console.log('No pending tenant migrations; backup approval is not required.');
     } else {
@@ -186,9 +222,13 @@ async function main() {
         );
       }
     }
-    console.log('Applying pending tenant migrations...');
-    for (const tenant of tenants) {
-      const db = await connect(databaseUrl(tenant.database_name), `tenant database ${tenant.database_name}`);
+    console.log('Applying pending tenant migrations once per physical target...');
+    const storageTargetCatalog = await registry.query(
+      "SELECT to_regclass('app.storage_targets') IS NOT NULL AS available",
+    );
+    const canUpdateStorageTargetVersion = storageTargetCatalog.rows[0]?.available === true;
+    for (const target of targets) {
+      const db = await connect(databaseUrl(target.serverId, target.databaseName), `tenant target ${target.serverId}/${target.databaseName}`);
       try {
         const applied = await applyTenantMigrations(db);
         const postflight = await db.query(
@@ -209,7 +249,7 @@ async function main() {
         );
         const post = postflight.rows[0];
         if (!post.appointments || !post.appointment_blocks || !post.products || !post.product_images || !post.leads || !post.business_domains || !post.waitlist_entries || !post.google_calendar_connections || !post.google_calendar_oauth_states || !post.google_calendar_sync_jobs || !post.customer_appointment_access || !post.communication_outbox || !post.customer_communication_preferences || !post.communication_quota_counters) {
-          throw new Error(`Postflight failed for ${tenant.database_name}: expected booking/custom-domain/product-image tables are missing.`);
+          throw new Error(`Postflight failed for ${target.databaseName}: expected booking/custom-domain/product-image tables are missing.`);
         }
         const appointmentBufferSnapshot = await db.query(
           `SELECT 1 FROM information_schema.columns
@@ -218,7 +258,7 @@ async function main() {
               AND data_type = 'integer' AND is_nullable = 'NO'`,
         );
         if (!appointmentBufferSnapshot.rowCount) {
-          throw new Error(`Postflight failed for ${tenant.database_name}: appointment buffer snapshot column is missing or has an unexpected type.`);
+          throw new Error(`Postflight failed for ${target.databaseName}: appointment buffer snapshot column is missing or has an unexpected type.`);
         }
         const providerAccountingColumns = await db.query(
           `SELECT table_name, column_name
@@ -243,7 +283,7 @@ async function main() {
           'communication_provider_event_ledger.provider_refunded_units',
         ]) {
           if (!providerAccountingColumnNames.has(required)) {
-            throw new Error(`Postflight failed for ${tenant.database_name}: missing provider accounting column ${required}.`);
+            throw new Error(`Postflight failed for ${target.databaseName}: missing provider accounting column ${required}.`);
           }
         }
         const productDetailsColumn = await db.query(
@@ -252,7 +292,7 @@ async function main() {
             WHERE table_schema = 'public' AND table_name = 'products' AND column_name = 'details'`,
         );
         if (!productDetailsColumn.rowCount || productDetailsColumn.rows[0].data_type !== 'jsonb' || productDetailsColumn.rows[0].is_nullable !== 'NO') {
-          throw new Error(`Postflight failed for ${tenant.database_name}: products.details is missing or has an unexpected definition.`);
+          throw new Error(`Postflight failed for ${target.databaseName}: products.details is missing or has an unexpected definition.`);
         }
         const productImagesSecurity = await db.query(
           `SELECT c.relrowsecurity, c.relforcerowsecurity,
@@ -266,7 +306,7 @@ async function main() {
         const security = productImagesSecurity.rows[0];
         if (!security?.relrowsecurity || !security.relforcerowsecurity || !security.tenant_policy ||
             !security.can_select || !security.can_insert || !security.can_update || !security.can_delete) {
-          throw new Error(`Postflight failed for ${tenant.database_name}: product_images tenant isolation or app_runtime permissions are incomplete.`);
+          throw new Error(`Postflight failed for ${target.databaseName}: product_images tenant isolation or app_runtime permissions are incomplete.`);
         }
         const requiredColumns = await db.query(
           `SELECT table_name, column_name
@@ -297,7 +337,7 @@ async function main() {
           'communication_quota_counters.provider_units_billed',
           'appointment_blocks.start_at', 'appointment_blocks.end_at',
         ]) {
-          if (!present.has(required)) throw new Error(`Postflight failed for ${tenant.database_name}: missing ${required}.`);
+          if (!present.has(required)) throw new Error(`Postflight failed for ${target.databaseName}: missing ${required}.`);
         }
 
         const retiredCommunicationColumns = await db.query(
@@ -309,7 +349,7 @@ async function main() {
                 OR (table_name = 'communication_monthly_summaries' AND column_name IN ('simulated_count', 'quota_units_consumed')))`,
         );
         if (retiredCommunicationColumns.rowCount) {
-          throw new Error(`Postflight failed for ${tenant.database_name}: retired communication simulation columns remain: ${retiredCommunicationColumns.rows.map((row) => `${row.table_name}.${row.column_name}`).join(', ')}.`);
+          throw new Error(`Postflight failed for ${target.databaseName}: retired communication simulation columns remain: ${retiredCommunicationColumns.rows.map((row) => `${row.table_name}.${row.column_name}`).join(', ')}.`);
         }
         const communicationOutboxStatusConstraint = await db.query(
           `SELECT pg_get_constraintdef(oid) AS definition
@@ -324,7 +364,7 @@ async function main() {
             !communicationOutboxStatusDefinition.includes('failed') ||
             communicationOutboxStatusDefinition.includes('simulated_sent') ||
             communicationOutboxStatusDefinition.includes('provider_accepted')) {
-          throw new Error(`Postflight failed for ${tenant.database_name}: communication Outbox lifecycle status constraint is missing or incomplete.`);
+          throw new Error(`Postflight failed for ${target.databaseName}: communication Outbox lifecycle status constraint is missing or incomplete.`);
         }
         const retiredBookingColumns = await db.query(
           `SELECT column_name FROM information_schema.columns
@@ -332,7 +372,7 @@ async function main() {
               AND column_name IN ('booking_mode', 'requires_appointment')`,
         );
         if (retiredBookingColumns.rowCount) {
-          throw new Error(`Postflight failed for ${tenant.database_name}: retired product booking columns remain: ${retiredBookingColumns.rows.map((row) => row.column_name).join(', ')}.`);
+          throw new Error(`Postflight failed for ${target.databaseName}: retired product booking columns remain: ${retiredBookingColumns.rows.map((row) => row.column_name).join(', ')}.`);
         }
         const retentionAppointmentFk = await db.query(
           `SELECT pg_get_constraintdef(oid) AS definition
@@ -342,7 +382,7 @@ async function main() {
         );
         if (!retentionAppointmentFk.rowCount ||
             !String(retentionAppointmentFk.rows[0].definition).includes('ON DELETE SET NULL (lead_id)')) {
-          throw new Error(`Postflight failed for ${tenant.database_name}: CRM deletion would not preserve calendar appointments.`);
+          throw new Error(`Postflight failed for ${target.databaseName}: CRM deletion would not preserve calendar appointments.`);
         }
         const waitlistLeadFk = await db.query(
           `SELECT pg_get_constraintdef(oid) AS definition
@@ -352,7 +392,7 @@ async function main() {
         );
         if (!waitlistLeadFk.rowCount ||
             !String(waitlistLeadFk.rows[0].definition).includes('ON DELETE SET NULL (lead_id)')) {
-          throw new Error(`Postflight failed for ${tenant.database_name}: CRM deletion would not preserve waitlist requests.`);
+          throw new Error(`Postflight failed for ${target.databaseName}: CRM deletion would not preserve waitlist requests.`);
         }
         const waitlistAppointmentFk = await db.query(
           `SELECT pg_get_constraintdef(oid) AS definition
@@ -362,7 +402,7 @@ async function main() {
         );
         if (!waitlistAppointmentFk.rowCount ||
             !String(waitlistAppointmentFk.rows[0].definition).includes('ON DELETE SET NULL (appointment_id)')) {
-          throw new Error(`Postflight failed for ${tenant.database_name}: appointment deletion would not preserve waitlist requests.`);
+          throw new Error(`Postflight failed for ${target.databaseName}: appointment deletion would not preserve waitlist requests.`);
         }
         const retentionTrigger = await db.query(
           `SELECT 1 FROM pg_trigger
@@ -371,7 +411,7 @@ async function main() {
               AND NOT tgisinternal`,
         );
         if (!retentionTrigger.rowCount) {
-          throw new Error(`Postflight failed for \${tenant.database_name}: lead closure timestamp trigger is missing.`);
+          throw new Error(`Postflight failed for \${target.databaseName}: lead closure timestamp trigger is missing.`);
         }
 
         const waitlistSecurity = await db.query(
@@ -386,7 +426,7 @@ async function main() {
         const waitlist = waitlistSecurity.rows[0];
         if (!waitlist?.relrowsecurity || !waitlist.relforcerowsecurity || !waitlist.tenant_policy ||
             !waitlist.can_select || !waitlist.can_insert || !waitlist.can_update || !waitlist.can_delete) {
-          throw new Error(`Postflight failed for ${tenant.database_name}: waitlist tenant isolation or app_runtime permissions are incomplete.`);
+          throw new Error(`Postflight failed for ${target.databaseName}: waitlist tenant isolation or app_runtime permissions are incomplete.`);
         }
 
         const googleCalendarSecurity = await db.query(
@@ -400,7 +440,7 @@ async function main() {
         );
         if (googleCalendarSecurity.rows.length !== 3 || googleCalendarSecurity.rows.some((row) =>
           !row.relrowsecurity || !row.relforcerowsecurity || !row.tenant_policy)) {
-          throw new Error(`Postflight failed for ${tenant.database_name}: Google Calendar tables lack tenant RLS protection.`);
+          throw new Error(`Postflight failed for ${target.databaseName}: Google Calendar tables lack tenant RLS protection.`);
         }
         const googleCalendarPrivileges = await db.query(
           `SELECT
@@ -417,7 +457,7 @@ async function main() {
              has_table_privilege('app_runtime', 'public.google_calendar_sync_jobs', 'DELETE') AS jobs_delete`,
         );
         if (Object.values(googleCalendarPrivileges.rows[0] ?? {}).some((allowed) => allowed !== true)) {
-          throw new Error(`Postflight failed for ${tenant.database_name}: Google Calendar app_runtime permissions are incomplete.`);
+          throw new Error(`Postflight failed for ${target.databaseName}: Google Calendar app_runtime permissions are incomplete.`);
         }
         const googleCalendarTrigger = await db.query(
           `SELECT 1 FROM pg_trigger
@@ -426,10 +466,10 @@ async function main() {
               AND NOT tgisinternal`,
         );
         if (!googleCalendarTrigger.rowCount) {
-          throw new Error(`Postflight failed for ${tenant.database_name}: Google Calendar appointment outbox trigger is missing.`);
+          throw new Error(`Postflight failed for ${target.databaseName}: Google Calendar appointment outbox trigger is missing.`);
         }
 
-        await assertTenantRlsSecurity(db, tenant.database_name);
+        await assertTenantRlsSecurity(db, target.databaseName);
 
         const obsoleteOrderRouteConstraint = await db.query(
           `SELECT 1 FROM pg_constraint
@@ -437,7 +477,7 @@ async function main() {
               AND conname = 'chk_at_least_one_order_route'`,
         );
         if (obsoleteOrderRouteConstraint.rowCount) {
-          throw new Error(`Postflight failed for ${tenant.database_name}: obsolete mandatory-contact-route constraint is still present.`);
+          throw new Error(`Postflight failed for ${target.databaseName}: obsolete mandatory-contact-route constraint is still present.`);
         }
         const obsoleteBookingModeTrigger = await db.query(
           `SELECT 1 FROM pg_trigger
@@ -449,17 +489,30 @@ async function main() {
           `SELECT to_regprocedure('app.sync_product_booking_mode()') AS function_name`,
         );
         if (obsoleteBookingModeTrigger.rowCount || obsoleteBookingModeFunction.rows[0]?.function_name) {
-          throw new Error(`Postflight failed for ${tenant.database_name}: legacy per-service booking synchronization is still active.`);
+          throw new Error(`Postflight failed for ${target.databaseName}: legacy per-service booking synchronization is still active.`);
         }
         const overlapConstraint = await db.query(
-          `SELECT 1 FROM pg_constraint
-            WHERE conrelid = 'public.appointments'::regclass
-              AND conname = 'appointments_no_reserved_overlap'`,
+          `SELECT pg_get_constraintdef(c.oid) AS definition,
+                  EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'btree_gist') AS has_btree_gist
+             FROM pg_constraint c
+            WHERE c.conrelid = 'public.appointments'::regclass
+              AND c.conname = 'appointments_no_reserved_overlap'`,
         );
-        if (!overlapConstraint.rowCount) {
-          throw new Error(`Postflight failed for ${tenant.database_name}: overlap protection is missing.`);
+        const overlapDefinition = String(overlapConstraint.rows[0]?.definition ?? '');
+        if (!overlapConstraint.rowCount || overlapConstraint.rows[0]?.has_btree_gist !== true ||
+            !isTenantAwareAppointmentOverlapDefinition(overlapDefinition)) {
+          throw new Error(`Postflight failed for ${target.databaseName}: appointment overlap constraint is missing or not tenant-aware. Actual definition: ${overlapDefinition || 'missing'}`);
         }
-        console.log(`${tenant.database_name}: ${applied.length ? applied.join(', ') : 'already up to date'}; booking postflight passed`);
+        const latestSchemaVersion = getLatestTenantMigrationVersion();
+        if (latestSchemaVersion && canUpdateStorageTargetVersion) {
+          await registry.query(
+            `UPDATE app.storage_targets
+                SET schema_version = $3, updated_at = now()
+              WHERE server_id = $1 AND database_name = $2 AND storage_mode = $4`,
+            [target.serverId, target.databaseName, latestSchemaVersion, target.mode],
+          );
+        }
+        console.log(`${target.databaseName}: ${applied.length ? applied.join(', ') : 'already up to date'}; booking postflight passed`);
       } finally {
         await db.end();
       }
